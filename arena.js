@@ -1,5 +1,5 @@
 // 경기장 배경: 케이지, 매트, 무대, 관중석, 전광판, 조명.
-// 실제 단체의 이름이나 로고는 쓰지 않고, 가상의 리그 "VOLT FIGHT LEAGUE"로 꾸몄다.
+// 실제 단체의 이름이나 로고는 쓰지 않고, 리그 이름은 "PFC"로 꾸몄다.
 // 사용: const arena = buildArena(THREE, scene);  매 프레임 arena.update(초, 상대 위치)
 (function (root) {
   'use strict';
@@ -7,7 +7,8 @@
   const CZ = -0.6;      // 케이지 중심 (게임 좌표 z)
   const R = 4.6;        // 케이지 반지름
   const STAGE_H = 1.2;  // 무대 높이 (경기장 바닥은 y = -1.2)
-  const LEAGUE = 'VOLT FIGHT LEAGUE';
+  const LEAGUE = 'PFC';
+  const LEAGUE_LONG = 'PFC FIGHT NIGHT';
   const SPONSORS = ['HEXA ENERGY', 'NORDWIND', 'KRONA', 'PIXEL GYM', 'ORBIT TV', 'BLAZE GEAR'];
 
   function rnd(seed) {
@@ -76,23 +77,26 @@
       g.strokeStyle = '#c8402f';
       g.lineWidth = 8;
       g.stroke();
-      // 중앙 로고
+      // 중앙 로고 (PFC)
       g.save();
       g.translate(512, 512);
-      g.fillStyle = 'rgba(16,17,20,0.82)';
-      g.beginPath(); g.arc(0, 0, 150, 0, 6.283); g.fill();
-      g.strokeStyle = '#f2c230'; g.lineWidth = 7;
-      g.beginPath(); g.arc(0, 0, 150, 0, 6.283); g.stroke();
-      g.fillStyle = '#f2c230';
-      g.beginPath(); // 번개 무늬
-      g.moveTo(14, -112); g.lineTo(-46, 6); g.lineTo(-6, 6); g.lineTo(-22, 82); g.lineTo(48, -30); g.lineTo(8, -30);
-      g.closePath(); g.fill();
-      g.fillStyle = '#ffffff';
+      octPath(g, 0, 0, 170);
+      g.fillStyle = 'rgba(12,13,16,0.9)';
+      g.fill();
+      octPath(g, 0, 0, 170);
+      g.strokeStyle = '#d9b24a'; g.lineWidth = 6;
+      g.stroke();
+      octPath(g, 0, 0, 154);
+      g.strokeStyle = 'rgba(217,178,74,0.45)'; g.lineWidth = 2;
+      g.stroke();
+      g.fillStyle = '#f4f5f7';
       g.textAlign = 'center';
-      g.font = '900 30px Arial, sans-serif';
-      g.fillText('VOLT', 0, 112);
-      g.font = '700 13px Arial, sans-serif';
-      g.fillText('FIGHT LEAGUE', 0, 130);
+      g.font = '900 128px "Arial Black", Arial, sans-serif';
+      g.fillText('PFC', 0, 34);
+      g.fillStyle = '#d9b24a';
+      g.fillRect(-118, 54, 236, 6);
+      g.font = '700 20px Arial, sans-serif';
+      g.fillText('FIGHTING CHAMPIONSHIP', 0, 88);
       g.restore();
       // 매트 위 광고
       const spots = [[512, 250, 0], [512, 790, 0], [250, 512, -Math.PI / 2], [774, 512, Math.PI / 2]];
@@ -130,11 +134,11 @@
     return canvasTex(T, 512, 32, function (g, w, h) {
       g.fillStyle = '#0e0f12';
       g.fillRect(0, 0, w, h);
-      g.fillStyle = i % 2 ? '#f2c230' : '#f4f5f7';
+      g.fillStyle = i % 2 ? '#d9b24a' : '#f4f5f7';
       g.font = '900 22px Arial, sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(i % 2 ? LEAGUE : SPONSORS[i % SPONSORS.length], w / 2, h / 2 + 1);
+      g.fillText(i % 2 ? LEAGUE_LONG : SPONSORS[i % SPONSORS.length], w / 2, h / 2 + 1);
     });
   }
 
@@ -146,10 +150,10 @@
         const x = i * 256;
         g.fillStyle = i % 2 ? '#15171c' : '#101216';
         g.fillRect(x + 6, 16, 244, 224);
-        g.fillStyle = i % 2 ? '#f2c230' : '#ffffff';
+        g.fillStyle = i % 2 ? '#d9b24a' : '#ffffff';
         g.textAlign = 'center';
-        g.font = '900 ' + (i % 2 ? 26 : 34) + 'px Arial, sans-serif';
-        g.fillText(i % 2 ? LEAGUE : SPONSORS[(i / 2) % SPONSORS.length | 0], x + 128, 140);
+        g.font = '900 ' + (i % 2 ? 84 : 34) + 'px "Arial Black", Arial, sans-serif';
+        g.fillText(i % 2 ? LEAGUE : SPONSORS[(i / 2) % SPONSORS.length | 0], x + 128, i % 2 ? 158 : 140, 232);
         g.fillStyle = '#c8402f';
         g.fillRect(x + 6, 226, 244, 14);
       }
@@ -210,12 +214,12 @@
     const t = canvasTex(T, 2048, 64, function (g, w, h) {
       g.fillStyle = '#05070c';
       g.fillRect(0, 0, w, h);
-      const items = [LEAGUE, SPONSORS[0], 'FIGHT NIGHT', SPONSORS[1], LEAGUE, SPONSORS[2], 'MAIN EVENT', SPONSORS[3]];
+      const items = [LEAGUE, SPONSORS[0], LEAGUE_LONG, SPONSORS[1], LEAGUE, SPONSORS[2], 'MAIN EVENT', SPONSORS[3]];
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.font = '900 38px Arial, sans-serif';
       items.forEach(function (s, i) {
-        g.fillStyle = ['#f2c230', '#ffffff', '#ff5a3c', '#7fd0ff'][i % 4];
+        g.fillStyle = i % 2 ? '#e9ebef' : '#d9b24a';
         g.fillText(s, i * 256 + 128, 34, 236);
       });
       // LED 점 무늬
@@ -235,9 +239,9 @@
       g.fillStyle = bg;
       g.fillRect(0, 0, w, h);
       g.textAlign = 'center';
-      g.fillStyle = '#f2c230';
-      g.font = '900 54px Arial, sans-serif';
-      g.fillText(LEAGUE, w / 2, 86);
+      g.fillStyle = '#d9b24a';
+      g.font = '900 64px "Arial Black", Arial, sans-serif';
+      g.fillText(LEAGUE_LONG, w / 2, 90);
       g.fillStyle = '#ffffff';
       g.font = '900 150px Arial, sans-serif';
       g.fillText('VS', w / 2, 320);
@@ -276,21 +280,30 @@
     const rr = rnd(99);
     const FLOOR_Y = -STAGE_H;
 
-    // 조명
-    scene.add(new T.HemisphereLight(0xcfdcff, 0x22262e, 0.85));
-    const key = new T.SpotLight(0xffffff, 70, 16, 0.95, 0.55, 1.3);
-    key.position.set(0.5, 6.2, 1.6);
-    key.target.position.set(0, 0, 0);
+    // 조명: 케이지 위는 밝고 고르게, 관중석은 어둡게 (실제 중계 화면처럼)
+    scene.add(new T.HemisphereLight(0xdfe8ff, 0x2a2c33, 0.4));
+    const key = new T.SpotLight(0xfff6ea, 55, 18, 0.85, 0.6, 1.2);
+    key.position.set(1.6, 6.4, 2.6);
+    key.target.position.set(0, 0.6, 0);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.camera.near = 2;
+    key.shadow.camera.far = 14;
+    key.shadow.bias = -0.0006;
+    key.shadow.radius = 5;
     G.add(key, key.target);
-    const warm = new T.PointLight(0xff5a3c, 9, 10);
-    warm.position.set(-2.8, 2.6, -2.9);
-    const cool = new T.PointLight(0x4c8dff, 7, 10);
-    cool.position.set(3, 2.8, -2.4);
-    G.add(warm, cool);
+    // 위에서 내리쬐는 보조 조명 (그림자 없음)
+    [[-3.2, 6.4, 1.2, 16], [0, 6.4, -3.6, 26], [3.4, 6.4, -1.4, 12]].forEach(function (p) {
+      const l = new T.SpotLight(0xf2f6ff, p[3], 18, 0.9, 0.7, 1.2);
+      l.position.set(p[0], p[1], p[2]);
+      l.target.position.set(0, 0.8, 0);
+      G.add(l, l.target);
+    });
 
     // 매트
     const floor = new T.Mesh(new T.CircleGeometry(R, 8, Math.PI / 8), new T.MeshStandardMaterial({ map: matTexture(T), roughness: 0.92 }));
     floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
     G.add(floor);
 
     // 상대 발밑 그림자
@@ -301,7 +314,7 @@
       g.fillStyle = gr;
       g.fillRect(0, 0, 64, 64);
     });
-    const shadow = new T.Mesh(new T.PlaneGeometry(1.1, 0.8), new T.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false }));
+    const shadow = new T.Mesh(new T.PlaneGeometry(1.1, 0.8), new T.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, opacity: 0.45 }));
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.006;
     scene.add(shadow);
@@ -501,6 +514,7 @@
 
     return {
       group: G,
+      key: key,
       update: function (t, oppPos) {
         rib.offset.x = (t * 0.02) % 1;
         for (let i = 0; i < fl.length; i++) {

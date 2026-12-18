@@ -76,6 +76,7 @@
   <input id="sens" type="range" min="0.6" max="1.6" step="0.1" value="1" />
   <label>자세</label>
   <select id="stance"><option value="orthodox">오소독스 (왼손 앞)</option><option value="southpaw">사우스포 (오른손 앞)</option></select>
+  <label style="color:var(--text)"><input id="hq" type="checkbox" checked /> 고화질 그래픽 (끊기면 끄기)</label>
   <div class="row"><button id="recenter" class="ghost">위치 다시 맞추기</button><button id="again" class="ghost">처음 화면</button></div>
 </div>
 
@@ -95,8 +96,23 @@
 <script>var module = { exports: {} };</script>
 <script src="training/sim.js"></script>
 <script>window.Sim = module.exports; module = undefined;</script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
 <script type="module">
-  import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
+  import * as THREE from 'three';
+  // 빛 번짐 같은 후처리. 불러오지 못해도 게임은 그대로 돈다.
+  let fx = null;
+  try {
+    const [a, b, c, d] = await Promise.all([
+      import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/RenderPass.js'),
+      import('three/addons/postprocessing/UnrealBloomPass.js'), import('three/addons/postprocessing/OutputPass.js')]);
+    fx = { EffectComposer: a.EffectComposer, RenderPass: b.RenderPass, UnrealBloomPass: c.UnrealBloomPass, OutputPass: d.OutputPass };
+  } catch (e) { console.warn('후처리 모듈을 불러오지 못했어요', e); }
+
 
   const $ = (id) => document.getElementById(id);
   const video = $('video'), pip = $('pipc'), pctx = pip.getContext('2d');
@@ -134,13 +150,14 @@
     ko: (on) => $('ko').classList.toggle('show', on),
   };
 
-  const game = new FightGame(THREE, $('view'), ui);
+  const game = new FightGame(THREE, $('view'), ui, fx);
   window.game = game;
   addEventListener('resize', () => game.resize());
   $('assist').oninput = (e) => { game.setAssist(e.target.value / 100); $('vAssist').textContent = e.target.value + '%'; };
   $('dist').oninput = (e) => { game.setOppDist(+e.target.value); $('vDist').textContent = (+e.target.value).toFixed(2) + 'm'; };
   $('sens').oninput = (e) => { game.setSensitivity(+e.target.value); $('vSens').textContent = (+e.target.value).toFixed(1); };
   $('stance').onchange = (e) => game.setStance(e.target.value);
+  $('hq').onchange = (e) => game.setQuality(e.target.checked);
   $('recenter').onclick = () => game.recenter();
   $('again').onclick = () => location.reload();
 
