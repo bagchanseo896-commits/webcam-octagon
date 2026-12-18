@@ -241,8 +241,7 @@ function buildHead() {
 }
 const EYES = [1, -1].map((s) => ({ pos: HD(s * 0.031, 0.012, 0.0795), r: 0.0125 }));
 
-buildBody();
-buildHead();
+
 
 // ---------- 그물망 뽑기 (surface nets) ----------
 function mesh(min, max, h, mask) {
@@ -312,7 +311,17 @@ const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[
 const SKIN = [188, 132, 100], RED = [176, 96, 80], HAIR = [34, 28, 25], LIP = [150, 88, 80];
 const near = (p, c, r) => 1 - sstep(r * 0.5, r, len(sub(p, c)));
 
+let MODE = 'opp'; // 'me' 는 1인칭용 내 팔다리 (빨간 글러브)
 function paint(p, mat, n) {
+  if (MODE === 'me') {
+    if (mat === MAT.cloth) return [15, 16, 20];
+    if (mat === MAT.glove) return [176, 30, 24];
+    if (mat === MAT.cuff) return [14, 15, 19];
+    let c = mix(SKIN, [200, 146, 114], 0.5 * noise(p, 9));
+    c = mix(c, RED, 0.12 * noise(p, 60));
+    if (mat === MAT.lip) c = mix(c, [226, 190, 170], 0.8); // 손톱
+    return c;
+  }
   if (mat === MAT.cloth) {
     if (p[1] > 1.022) return [30, 78, 190]; // 허리 밴드
     if (p[1] < 0.725) return [30, 78, 190]; // 밑단
@@ -426,18 +435,97 @@ function finish(m, name, e) {
   return { name, min: mn.map((x) => +x.toFixed(5)), max: mx.map((x) => +x.toFixed(5)), big, groups, pos: b64(P16), nrm: b64(N8), col: b64(Cc), bi: b64(BI), bw: b64(BW), idx: b64(I) };
 }
 
+// ---------- 1인칭용 내 팔다리: 마디마다 따로 조각한다 (y축이 마디 방향, 원점이 시작 관절) ----------
+const LIMB_LEN = { upperarm: 0.3, forearm: 0.26, thigh: 0.42, shin: 0.4 };
+const LIMBS = {
+  upperarm() {
+    const L = LIMB_LEN.upperarm, o = { bone: 0 };
+    ell(V(0, 0.02, 0), V(0.062, 0.075, 0.065), { ...o, k: 0.035 });
+    cone(V(0, 0, 0), V(0, L, 0), 0.048, 0.038, o);
+    ell(V(0, 0.16, 0.02), V(0.038, 0.085, 0.04), { ...o, k: 0.02 });
+    ell(V(0, 0.14, -0.022), V(0.04, 0.1, 0.038), { ...o, k: 0.02 });
+    sph(V(0, L, 0), 0.038, { ...o, k: 0.02 });
+  },
+  forearm() {
+    const L = LIMB_LEN.forearm, o = { bone: 0 };
+    sph(V(0, 0, 0), 0.04, { ...o, k: 0.02 });
+    cone(V(0, 0, 0), V(0, L, 0), 0.041, 0.028, o);
+    ell(V(0.008, 0.08, 0.006), V(0.043, 0.09, 0.039), { ...o, k: 0.02 });
+    ell(V(-0.006, 0.09, -0.012), V(0.035, 0.085, 0.033), { ...o, k: 0.02 });
+    for (const s of [1, -1]) sph(V(s * 0.022, L - 0.052, 0.004), 0.011, { ...o, k: 0.012 });
+    cone(V(0, L - 0.042, 0), V(0, L + 0.004, 0), 0.034, 0.037, { ...o, mat: MAT.cuff, k: 0.006 });
+  },
+  fist() { // 원점이 손목, y가 주먹 방향, z가 손등 쪽, +x가 엄지 쪽 (오른손 기준, 왼손은 뒤집어 쓴다)
+    const o = { bone: 0 };
+    ell(V(0, 0.045, 0.004), V(0.042, 0.046, 0.026), { ...o, mat: MAT.glove, k: 0.01 }); // 손등 패드
+    ell(V(0, 0.088, 0.004), V(0.047, 0.026, 0.03), { ...o, mat: MAT.glove, k: 0.01 }); // 너클 패드
+    ell(V(0, 0.05, -0.012), V(0.04, 0.045, 0.02), { ...o, k: 0.012 }); // 손바닥
+    for (let i = 0; i < 4; i++) {
+      const x = -0.031 + i * 0.0205, r = i === 3 ? 0.0092 : 0.0102;
+      cone(V(x, 0.092, -0.004), V(x, 0.1, -0.03), r, r, { ...o, k: 0.004 }); // 첫 마디
+      cone(V(x, 0.1, -0.034), V(x, 0.068, -0.043), r * 0.95, r * 0.92, { ...o, k: 0.004 }); // 둘째 마디
+      cone(V(x, 0.064, -0.041), V(x, 0.06, -0.028), r * 0.9, r * 0.88, { ...o, k: 0.004 }); // 끝 마디
+    }
+    cone(V(0.04, 0.03, -0.012), V(0.046, 0.066, -0.03), 0.014, 0.012, { ...o, k: 0.008 }); // 엄지
+    cone(V(0.046, 0.068, -0.032), V(0.022, 0.082, -0.048), 0.0115, 0.0105, { ...o, k: 0.005 });
+    ell(V(0.02, 0.083, -0.056), V(0.007, 0.008, 0.003), { ...o, mat: MAT.lip, k: 0.002, axes: axesFromY(V(-1, 0.4, 0), V(0, 0, -1)) }); // 엄지 손톱
+  },
+  thigh() {
+    const L = LIMB_LEN.thigh, o = { bone: 0 };
+    cone(V(0, 0, 0), V(0, L, 0), 0.084, 0.052, o);
+    ell(V(0, 0.18, 0.022), V(0.06, 0.17, 0.058), { ...o, k: 0.03 });
+    ell(V(0, 0.19, -0.03), V(0.055, 0.16, 0.05), { ...o, k: 0.03 });
+    sph(V(0, L, 0.012), 0.05, { ...o, k: 0.02 });
+    cone(V(0, -0.02, 0), V(0, L * 0.5, 0), 0.1, 0.099, { ...o, mat: MAT.cloth, k: 0.03 });
+  },
+  shin() {
+    const L = LIMB_LEN.shin, o = { bone: 0 };
+    sph(V(0, 0, 0.012), 0.05, { ...o, k: 0.02 });
+    cone(V(0, 0, 0), V(0, L, 0), 0.046, 0.033, o);
+    ell(V(0, 0.12, -0.024), V(0.045, 0.11, 0.048), { ...o, k: 0.025 });
+    ell(V(0, 0.18, 0.012), V(0.022, 0.15, 0.02), { ...o, k: 0.015 });
+    sph(V(0, L, 0), 0.036, { ...o, k: 0.02 });
+  },
+  foot() { // 원점이 발목, y가 발끝 쪽, z가 위
+    const o = { bone: 0 };
+    sph(V(0, 0, 0), 0.036, { ...o, k: 0.02 });
+    for (const s of [1, -1]) sph(V(s * 0.03, 0, 0.005), 0.016, { ...o, k: 0.012 });
+    cone(V(0, -0.04, -0.047), V(0, 0.13, -0.055), 0.037, 0.03, { ...o, k: 0.03 });
+    ell(V(0, 0.06, -0.035), V(0.04, 0.085, 0.032), { ...o, k: 0.03 });
+    for (let i = 0; i < 5; i++) { // 발가락
+      const x = 0.034 - i * 0.017, r = i === 0 ? 0.0125 : 0.0095 - i * 0.0006;
+      cone(V(x, 0.15 - i * 0.006, -0.066), V(x, 0.185 - i * 0.011, -0.07), r, r * 0.9, { ...o, k: 0.006 });
+    }
+  },
+};
+
+buildBody();
+buildHead();
 const CUT = 1.5, HX = 0.1, HZ0 = -0.115, HZ1 = 0.17;
 const t0 = Date.now();
 const hb = +(process.argv[2] || 0.008), hh = +(process.argv[3] || 0.003);
 let body;
-if (process.argv[4] === 'head') body = eval(fs.readFileSync(path.join(__dirname, '..', 'fighter-data.js'), 'utf8').replace('window.FIGHTER_DATA =', '(') .replace(/;\s*$/, ')')).parts[0];
+const OLD = process.argv[4] ? eval(fs.readFileSync(path.join(__dirname, '..', 'fighter-data.js'), 'utf8').replace('window.FIGHTER_DATA =', '(').replace(/;\s*$/, ')')) : null;
+if (OLD) body = OLD.parts[0]; else if (false) body = eval(fs.readFileSync(path.join(__dirname, '..', 'fighter-data.js'), 'utf8').replace('window.FIGHTER_DATA =', '(') .replace(/;\s*$/, ')')).parts[0];
 else body = finish(mesh(V(-0.42, -0.02, -0.4), V(0.42, 1.74, 0.48), hb, (q) => q[1] > CUT + hb && Math.abs(q[0]) < HX && q[2] > HZ0 && q[2] < HZ1), 'body', 0.002);
-const head = finish(mesh(V(-HX, CUT - hh, HZ0), V(HX, 1.74, HZ1), hh), 'head', 0.002);
+const head = process.argv[4] === 'limbs' ? OLD.parts[1] : finish(mesh(V(-HX, CUT - hh, HZ0), V(HX, 1.74, HZ1), hh), 'head', 0.002);
+MODE = 'me';
+const limbs = {};
+for (const name of Object.keys(LIMBS)) {
+  prims.length = 0;
+  LIMBS[name]();
+  const hs = { fist: 0.0026, foot: 0.004, thigh: 0.007 }[name] || 0.0055;
+  const part = finish(mesh(V(-0.14, -0.13, -0.14), V(0.14, 0.5, 0.14), hs), name, 0.0012);
+  part.len = LIMB_LEN[name] || 0;
+  delete part.bi; delete part.bw;
+  limbs[name] = part;
+}
 const out = {
   bones: BONES.map((b) => ({ name: b.name, parent: b.parent, pos: b.pos.map((x) => +x.toFixed(4)) })),
   eyes: EYES.map((e) => ({ pos: e.pos.map((x) => +x.toFixed(4)), r: e.r })),
   headTilt: HEAD_TILT,
   parts: [body, head],
+  limbs,
 };
 const file = path.join(__dirname, '..', 'fighter-data.js');
 fs.writeFileSync(file, '// tools/sculpt.js 가 만든 파일. 직접 고치지 말 것.\nwindow.FIGHTER_DATA = ' + JSON.stringify(out) + ';\n');
