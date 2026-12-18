@@ -33,8 +33,8 @@
       this.renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 2));
       this.scene = new T.Scene();
       this.scene.background = new T.Color(0x07080b);
-      this.scene.fog = new T.Fog(0x07080b, 7, 16);
-      this.camera = new T.PerspectiveCamera(78, 16 / 9, 0.04, 40);
+      this.scene.fog = new T.Fog(0x07080b, 14, 70);
+      this.camera = new T.PerspectiveCamera(78, 16 / 9, 0.04, 90);
       this.camera.position.set(0, EYE, CAM_BACK);
       this.camera.rotation.order = 'YXZ';
       this.camRot = { yaw: 0, pitch: 0, roll: 0 };
@@ -47,88 +47,7 @@
 
     // ---------- 만들기 ----------
     buildArena() {
-      const T = this.T, s = this.scene;
-      s.add(new T.HemisphereLight(0xbfd4ff, 0x20242c, 0.9));
-      const key = new T.SpotLight(0xffffff, 60, 14, 0.9, 0.5, 1.4);
-      key.position.set(0.5, 6, 1);
-      key.target.position.set(0, 0, -1);
-      s.add(key, key.target);
-      const rim = new T.PointLight(0xff5a3c, 8, 9);
-      rim.position.set(-2.5, 2.4, -3.5);
-      s.add(rim);
-
-      // 바닥: 팔각형 매트
-      const c = document.createElement('canvas');
-      c.width = c.height = 1024;
-      const g = c.getContext('2d');
-      g.fillStyle = '#2b3038';
-      g.fillRect(0, 0, 1024, 1024);
-      g.strokeStyle = '#e8eaed';
-      g.lineWidth = 6;
-      g.beginPath();
-      g.arc(512, 512, 150, 0, Math.PI * 2);
-      g.stroke();
-      g.strokeStyle = '#c8402f';
-      g.lineWidth = 14;
-      g.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-        g[i ? 'lineTo' : 'moveTo'](512 + Math.cos(a) * 470, 512 + Math.sin(a) * 470);
-      }
-      g.closePath();
-      g.stroke();
-      g.fillStyle = 'rgba(255,255,255,0.12)';
-      g.font = 'bold 90px sans-serif';
-      g.textAlign = 'center';
-      g.fillText('OCTAGON', 512, 780);
-      const tex = new T.CanvasTexture(c);
-      tex.colorSpace = T.SRGBColorSpace;
-      const R = 4.6;
-      const floor = new T.Mesh(new T.CircleGeometry(R, 8, Math.PI / 8), new T.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.z = -0.6;
-      s.add(floor);
-
-      // 철망과 기둥
-      const fc = document.createElement('canvas');
-      fc.width = fc.height = 64;
-      const fg = fc.getContext('2d');
-      fg.strokeStyle = 'rgba(210,215,225,0.85)';
-      fg.lineWidth = 3;
-      fg.beginPath();
-      fg.moveTo(0, 32); fg.lineTo(32, 0); fg.lineTo(64, 32); fg.lineTo(32, 64); fg.closePath();
-      fg.stroke();
-      const ftex = new T.CanvasTexture(fc);
-      ftex.wrapS = ftex.wrapT = T.RepeatWrapping;
-      const side = 2 * R * Math.sin(Math.PI / 8);
-      ftex.repeat.set(side / 0.12, 1.8 / 0.12);
-      const fmat = new T.MeshBasicMaterial({ map: ftex, transparent: true, side: T.DoubleSide, opacity: 0.55, depthWrite: false });
-      const pmat = new T.MeshStandardMaterial({ color: 0x15171c, roughness: 0.6 });
-      const pad = new T.MeshStandardMaterial({ color: 0xb53a2b, roughness: 0.7 });
-      for (let i = 0; i < 8; i++) {
-        const a0 = (i / 8) * Math.PI * 2 + Math.PI / 8, a1 = ((i + 1) / 8) * Math.PI * 2 + Math.PI / 8;
-        const x0 = Math.cos(a0) * R, z0 = Math.sin(a0) * R - 0.6, x1 = Math.cos(a1) * R, z1 = Math.sin(a1) * R - 0.6;
-        const panel = new T.Mesh(new T.PlaneGeometry(side, 1.8), fmat);
-        panel.position.set((x0 + x1) / 2, 0.9, (z0 + z1) / 2);
-        panel.lookAt(0, 0.9, -0.6);
-        s.add(panel);
-        const post = new T.Mesh(new T.CylinderGeometry(0.07, 0.07, 1.9, 10), pmat);
-        post.position.set(x0, 0.95, z0);
-        s.add(post);
-        const top = new T.Mesh(new T.BoxGeometry(side, 0.14, 0.14), pad);
-        top.position.set((x0 + x1) / 2, 1.83, (z0 + z1) / 2);
-        top.lookAt(0, 1.83, -0.6);
-        s.add(top);
-      }
-      // 관중석 조명
-      const dots = new T.BufferGeometry();
-      const pts = [];
-      for (let i = 0; i < 260; i++) {
-        const a = Math.random() * Math.PI * 2, r = 8 + Math.random() * 6;
-        pts.push(Math.cos(a) * r, 1.5 + Math.random() * 5, Math.sin(a) * r - 0.6);
-      }
-      dots.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
-      s.add(new T.Points(dots, new T.PointsMaterial({ color: 0xfff2cc, size: 0.06, fog: false, transparent: true, opacity: 0.7 })));
+      this.arena = root.buildArena(this.T, this.scene);
     }
 
     // 두 점을 잇는 원기둥 (팔·다리)
@@ -482,6 +401,7 @@
         s.m.material.opacity = Math.max(0, 1 - s.t);
         s.m.quaternion.copy(cam.quaternion);
       }
+      this.arena.update(tt, this.opp ? this.opp.position : null);
       this.renderer.render(this.scene, cam);
     }
   }
