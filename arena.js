@@ -289,8 +289,10 @@
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.near = 2;
     key.shadow.camera.far = 14;
-    key.shadow.bias = -0.0006;
-    key.shadow.radius = 5;
+    key.shadow.focus = 0.45; // 그림자 지도를 선수 주변에 집중해 촘촘하게
+    key.shadow.bias = -0.004;
+    key.shadow.normalBias = 0.03; // 그림자 얼룩(점무늬) 방지
+    key.shadow.radius = 2.5;
     G.add(key, key.target);
     // 위에서 내리쬐는 보조 조명 (그림자 없음)
     [[-3.2, 6.4, 1.2, 16], [0, 6.4, -3.6, 26], [3.4, 6.4, -1.4, 12]].forEach(function (p) {

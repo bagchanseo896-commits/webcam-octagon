@@ -100,3 +100,14 @@
 ## 선수 모델 (fighter-data.js)
 
 상대 선수와 1인칭 팔다리는 `tools/sculpt.js`가 거리 함수로 조각해서 만든다. `node tools/sculpt.js 0.0065 0.003` 으로 다시 만든다.
+
+## 상대 선수 모델 (MakeHuman, CC0)
+
+상대 선수의 몸과 얼굴은 오픈소스 [MakeHuman](http://www.makehumancommunity.org/) 기본 사람 모델에서 만든다. 모델 데이터(기본 메시, 체형 변형, 뼈대, 가중치)는 CC0라 출처 표기 없이 써도 된다.
+
+```
+git clone --depth 1 https://github.com/makehumancommunity/mpfb2
+node tools/makehuman.js mpfb2/src/mpfb/data [마스크 폴더]
+```
+
+`tools/makehuman.js`가 근육질 남성 체형으로 변형하고, 가드 자세로 굽히고, 피부·반바지·글러브를 색칠해 `fighter-data.js`의 상대 선수 부분을 바꿔 쓴다. 1인칭 팔(`limbs`)은 `tools/sculpt.js`가 만든 것을 그대로 둔다. 얼굴은 세 기본 얼굴형을 고르게 섞은 가상의 인물이다.
