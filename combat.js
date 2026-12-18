@@ -138,7 +138,7 @@
           const pt = { x: deep.x + (best.x - deep.x) * 0.5 * a, y: deep.y + (best.y - deep.y) * 0.5 * a, z: deep.z - 0.75 * a };
           const lr = l.arm ? LIMB_R.arm : LIMB_R.leg;
           if (Math.hypot(pt.x - best.x, pt.y - best.y) > best.r + lr || pt.z - best.z > best.r + lr) continue;
-          const damage = Math.round(Math.min(24, Math.max(1, (speed - 0.5) * 3.2)) * best.mult * 1.3 * 1.2);
+          const damage = Math.round(Math.min(20, Math.max(1, (speed - 0.5) * 3.2)) * best.mult * 1.2);
           this.health = Math.max(0, this.health - damage);
           this.lastHit[key] = t;
           this.lastHit[key.replace('Elbow', 'Hand').replace('Knee', 'Foot')] = t;
