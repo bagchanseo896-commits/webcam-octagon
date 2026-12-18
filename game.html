@@ -87,6 +87,7 @@
   <div class="row"><button id="start">카메라로 시작</button><button id="demo" class="ghost">웹캠 없이 데모 보기</button></div>
 </div>
 
+<script src="model.js"></script>
 <script src="detector.js"></script>
 <script src="bodymap.js"></script>
 <script src="combat.js"></script>
@@ -143,6 +144,7 @@
       pill('pTrack', s.tracking, !s.tracking);
       pill('pLegs', s.legsVisible, s.tracking && !s.legsVisible);
       pill('pGuard', s.guard);
+      $('pGuard').textContent = s.guard ? MoveDetector.GUARD_LABELS[s.guardType] : '가드';
       pill('pDuck', s.duck);
       pill('pSlip', !!s.slip);
       $('pSlip').textContent = s.slip ? `피하기(${s.slip === 'left' ? '왼' : '오른'})` : '피하기';
@@ -203,7 +205,7 @@
   }
 
   // ---- 데모: 시뮬레이터가 만든 동작을 웹캠 대신 넣는다 ----
-  const DEMO = ['jab', 'straight', 'hook', 'jab', 'uppercut', 'front_kick', 'duck', 'straight', 'middle_kick', 'slip', 'hook', 'high_kick'];
+  const DEMO = ['jab', 'straight', 'hook', 'elbow', 'uppercut', 'front_kick', 'duck', 'overhand', 'middle_kick', 'guard_philly', 'body_hook', 'knee', 'slip', 'body_straight', 'low_kick', 'guard_long', 'high_kick', 'side_kick', 'guard_cross'];
   const demo = { i: 0, c: null, f: 0, t0: 0, base: 0 };
   // 데모용 손 모양: 손가락을 curl(0 편 손 ~ 1 주먹)만큼 말아 쥔 21개 관절 (MediaPipe 손 좌표와 같은 형식)
   function demoHand(side, curl) {

@@ -83,8 +83,11 @@ function skeleton(q, sc) {
   return { 0: nose, 11: lS, 12: rS, 13: la.mid, 14: ra.mid, 15: la.end, 16: ra.end, 23: lH, 24: rH, 25: ll.mid, 26: rl.mid, 27: ll.end, 28: rl.end };
 }
 
-const STRIKES = ['jab', 'straight', 'hook', 'uppercut', 'front_kick', 'middle_kick', 'high_kick'];
-const DEFENSE = ['duck', 'slip', 'guard', 'guard_down', 'guard_one'];
+const STRIKES = ['jab', 'straight', 'hook', 'uppercut', 'overhand', 'body_jab', 'body_straight', 'body_hook', 'elbow',
+  'front_kick', 'low_kick', 'middle_kick', 'high_kick', 'side_kick', 'knee'];
+const LEG_STRIKES = ['front_kick', 'low_kick', 'middle_kick', 'high_kick', 'side_kick', 'knee'];
+const DEFENSE = ['duck', 'slip', 'guard', 'guard_philly', 'guard_long', 'guard_cross', 'guard_down', 'guard_one'];
+const GUARD_TYPE = { guard: 'high', guard_philly: 'philly', guard_long: 'long', guard_cross: 'cross', guard_down: 'none', guard_one: 'none' };
 const NEGATIVES = ['idle', 'lower_arms', 'slow_reach', 'touch_head', 'march', 'side_step', 'bounce', 'step_fwd_back', 'turn', 'feint'];
 
 /**
@@ -97,13 +100,13 @@ function makeCase(seed, kind) {
   const stance = R() < 0.75 ? 'orthodox' : 'southpaw';
   const lead = stance === 'orthodox' ? 'left' : 'right';
   const rear = OTHER[lead];
-  const isKick = kind.endsWith('kick');
+  const isKick = LEG_STRIKES.includes(kind);
   const needLegs = isKick || ['march', 'side_step', 'step_fwd_back', 'bounce'].includes(kind) || R() < 0.5;
 
   // 어느 손/발로 하는가
   let side = R.pick(['left', 'right']);
-  if (kind === 'jab') side = lead;
-  if (kind === 'straight') side = rear;
+  if (kind === 'jab' || kind === 'body_jab' || kind === 'guard_philly' || kind === 'guard_long') side = lead;
+  if (kind === 'straight' || kind === 'body_straight') side = rear;
   const sg = SGN[side];
 
   // ----- 기본 자세 -----
@@ -129,6 +132,7 @@ function makeCase(seed, kind) {
   let T = pre;
   const push = (dt, q) => { T += dt; keys.push({ t: T, q }); return q; };
   let hold = null; // 방어 자세 유지 구간 [시작, 끝]
+  let impact = null; // 타격이 닿는 시각
   let yawDrift = 0, zDrift = 0, xDrift = 0, driftT = [pre, pre + 500];
 
   const punchBack = () => push(R.range(150, 350), base);
@@ -140,6 +144,7 @@ function makeCase(seed, kind) {
       q[W] = aim([-sg * R.range(0.03, 0.19), R.range(-0.06, 0.12), armLen * R.range(0.86, 0.99)], q.twist); // 가운데 선의 상대를 향해 뻗는다
       q.leanZ += R.range(0, 0.08);
       push(R.range(90, 220), q);
+      impact = T;
       if (R() < 0.4) push(R.range(20, 70), q);
       punchBack();
       break;
@@ -156,6 +161,7 @@ function makeCase(seed, kind) {
       q[W] = aim([-sg * R.range(0.2, 0.34), R.range(-0.04, 0.1), R.range(0.24, 0.38)], q.twist);
       q[Pk] = [sg, R.range(-0.3, 0.3), -0.2];
       push(R.range(90, 200), q);
+      impact = T;
       punchBack();
       break;
     }
@@ -171,10 +177,122 @@ function makeCase(seed, kind) {
       q[W] = aim([-sg * R.range(0.04, 0.16), R.range(0.08, 0.24), R.range(0.24, 0.4)], q.twist);
       q[Pk] = [sg * 0.3, -1, -0.3];
       push(R.range(90, 200), q);
+      impact = T;
       punchBack();
       break;
     }
+    case 'overhand': {
+      // 오버핸드: 손이 뒤에서 머리 위로 크게 돌아 넘어와 내리꽂힌다. 팔꿈치가 높고 몸이 반대쪽으로 숙여진다
+      const wind = clone(base);
+      wind[W] = [sg * R.range(0.02, 0.16), R.range(0.1, 0.24), R.range(0.0, 0.12)];
+      wind[Pk] = [sg, R.range(0.2, 0.8), -0.3];
+      wind.twist = sg * R.range(5, 20) * DEG;
+      push(R.range(110, 220), wind);
+      const arc = clone(base);
+      arc.twist = -sg * R.range(8, 20) * DEG;
+      arc[W] = aim([sg * R.range(-0.04, 0.08), R.range(0.26, 0.4), R.range(0.22, 0.36)], arc.twist);
+      arc[Pk] = [sg, 1, 0];
+      push(R.range(60, 120), arc);
+      const q = clone(base);
+      q.twist = -sg * R.range(25, 45) * DEG;
+      q.leanX = -sg * R.range(0.08, 0.2);
+      q.leanZ += R.range(0.06, 0.16);
+      q.hy -= R.range(0.02, 0.1);
+      q[W] = aim([-sg * R.range(0.1, 0.24), R.range(-0.08, 0.1), armLen * R.range(0.72, 0.9)], q.twist);
+      q[Pk] = [sg, 1, 0.2];
+      push(R.range(70, 140), q);
+      impact = T;
+      punchBack();
+      break;
+    }
+    case 'body_jab':
+    case 'body_straight': {
+      // 보디 스트레이트: 무릎을 굽혀 높이를 낮추고 배 높이로 뻗는다
+      const q = clone(base);
+      q.twist = -sg * (kind === 'body_jab' ? R.range(4, 20) : R.range(12, 38)) * DEG;
+      q.hy -= R.range(0.06, 0.2);
+      q.leanZ += R.range(0.04, 0.14);
+      q[W] = aim([-sg * R.range(0.03, 0.19), -R.range(0.3, 0.5), armLen * R.range(0.84, 0.97)], q.twist);
+      push(R.range(100, 230), q);
+      impact = T;
+      if (R() < 0.4) push(R.range(20, 70), q);
+      punchBack();
+      break;
+    }
+    case 'body_hook': {
+      const wind = clone(base);
+      wind[W] = [sg * R.range(0.06, 0.22), -R.range(0.26, 0.42), R.range(0.1, 0.24)];
+      wind[Pk] = [sg, R.range(-0.6, -0.1), -0.3];
+      wind.twist = sg * R.range(5, 20) * DEG;
+      wind.hy -= R.range(0.04, 0.14);
+      push(R.range(110, 230), wind);
+      const q = clone(wind);
+      q.twist = -sg * R.range(15, 40) * DEG;
+      q.leanZ += R.range(0.04, 0.14);
+      q.leanX = sg * R.range(0, 0.1);
+      q[W] = aim([-sg * R.range(0.2, 0.34), -R.range(0.3, 0.46), R.range(0.24, 0.38)], q.twist);
+      q[Pk] = [sg, R.range(-0.6, 0), -0.3];
+      push(R.range(90, 200), q);
+      impact = T;
+      punchBack();
+      break;
+    }
+    case 'elbow': {
+      // 엘보: 손은 접어 둔 채 팔꿈치가 앞으로 가로질러 나간다
+      const wind = clone(base);
+      wind[W] = [sg * R.range(0, 0.1), R.range(0.0, 0.14), R.range(0.08, 0.18)];
+      wind[Pk] = [sg, R.range(-0.4, 0.2), -0.4];
+      wind.twist = sg * R.range(5, 20) * DEG;
+      push(R.range(100, 200), wind);
+      const q = clone(base);
+      q.twist = -sg * R.range(25, 50) * DEG;
+      q.leanZ += R.range(0.06, 0.16);
+      q[W] = [-sg * R.range(0.2, 0.33), R.range(-0.02, 0.14), R.range(0.02, 0.12)];
+      q[Pk] = [-sg * R.range(0, 0.4), R.range(-0.1, 0.5), 1];
+      push(R.range(90, 190), q);
+      impact = T;
+      punchBack();
+      break;
+    }
+    case 'knee': {
+      // 니킥: 정강이를 접은 채 무릎이 앞으로 솟는다
+      const up = R.range(220, 420);
+      const q = clone(base);
+      q[A] = aim([sg * R.range(0.02, 0.12), R.range(0.42, 0.72), R.range(0.08, 0.3)]);
+      q[KP] = [sg * R.range(0, 0.2), R.range(0.5, 1), 1];
+      q.leanZ -= R.range(0.02, 0.14);
+      q.hy += R.range(0, 0.05);
+      push(up, q);
+      impact = T;
+      if (R() < 0.3) push(R.range(20, 80), q);
+      push(R.range(160, 300), base);
+      break;
+    }
+    case 'side_kick': {
+      // 옆차기: 몸을 옆으로 돌리고 무릎을 접었다가 발바닥으로 밀어 찬다
+      const up = R.range(300, 520);
+      const tw = sg * R.range(50, 80) * DEG;
+      const ch = clone(base);
+      ch[A] = [sg * R.range(0.0, 0.1), R.range(0.5, 0.72), R.range(0.05, 0.2)];
+      ch[KP] = [sg * 0.3, 0.8, 0.6];
+      ch.twist = tw * 0.6;
+      push(up * 0.5, ch);
+      const q = clone(ch);
+      q.twist = tw;
+      q.leanX = -sg * R.range(0.14, 0.3);
+      q.leanZ -= R.range(0.06, 0.18);
+      q.dTorso = -R.range(0, 0.05);
+      q[A] = aim([sg * R.range(0.0, 0.14), DIM.hipH + R.range(-0.2, 0.18), R.range(0.66, 0.84)]);
+      q[KP] = [sg * 0.6, 0.6, 0.3];
+      push(up * 0.5, q);
+      impact = T;
+      if (R() < 0.3) push(R.range(20, 80), q);
+      push(R.range(120, 220), ch);
+      push(R.range(140, 260), base);
+      break;
+    }
     case 'front_kick':
+    case 'low_kick':
     case 'middle_kick':
     case 'high_kick': {
       const up = R.range(260, 480);
@@ -186,16 +304,18 @@ function makeCase(seed, kind) {
         q[A] = aim([sg * R.range(0.02, 0.16), DIM.hipH + R.range(-0.28, 0.12), R.range(0.62, 0.82)]);
         q.leanZ -= R.range(0.04, 0.16);
       } else {
-        const hi = kind === 'high_kick';
-        q[A] = aim([sg * R.range(0.34, 0.62), DIM.hipH + (hi ? R.range(0.32, 0.7) : R.range(-0.32, 0.14)), R.range(0.25, 0.55)]);
+        const hi = kind === 'high_kick', lo = kind === 'low_kick';
+        if (lo) ch[A] = [ch[A][0], R.range(0.2, 0.34), ch[A][2]];
+        q[A] = aim([sg * R.range(0.34, 0.62), lo ? R.range(0.2, 0.42) : DIM.hipH + (hi ? R.range(0.32, 0.7) : R.range(-0.3, 0.14)), R.range(0.25, 0.55)]);
         q[KP] = [sg * 0.6, 0.8, 0.4];
-        q.leanX = -sg * (hi ? R.range(0.16, 0.32) : R.range(0.05, 0.2));
+        q.leanX = -sg * (hi ? R.range(0.16, 0.32) : lo ? R.range(0, 0.1) : R.range(0.05, 0.2));
         q.dTorso = -(hi ? R.range(0.02, 0.08) : R.range(0, 0.03));
         q.twist = sg * R.range(10, 40) * DEG;
       }
       push(up * 0.45, ch);
       if (kind === 'front_kick') {
         push(up * 0.55, q);
+        impact = T;
       } else {
         // 돌려차기: 발이 옆으로 돌아 나온 뒤(q) 앞쪽 가운데의 상대를 맞힌다(hit)
         const hit = clone(q);
@@ -203,6 +323,7 @@ function makeCase(seed, kind) {
         q[A] = [q[A][0], lerp1(ch[A][1], q[A][1], R.range(0.65, 0.9)), q[A][2]];
         push(up * 0.3, q);
         push(up * 0.25, hit);
+        impact = T;
         q = hit;
       }
       if (R() < 0.3) push(R.range(20, 80), q);
@@ -242,6 +363,32 @@ function makeCase(seed, kind) {
       push(R.range(200, 400), q);
       hold = [pre, T + R.range(600, 1200)];
       push(hold[1] - T, q);
+      break;
+    }
+    case 'guard_philly':
+    case 'guard_long':
+    case 'guard_cross': {
+      const q = clone(base);
+      const Wl = lead === 'left' ? 'lw' : 'rw', Pl = lead === 'left' ? 'lp' : 'rp', sl = SGN[lead];
+      if (kind === 'guard_philly') {
+        // 필리 쉘: 앞손은 배 앞을 가로질러 내리고, 앞어깨를 올려 턱을 가린다. 뒷손은 턱 옆
+        q[Wl] = [-sl * R.range(0.2, 0.36), -R.range(0.26, 0.42), R.range(0.08, 0.2)];
+        q[Pl] = [sl, -0.6, -0.2];
+        q.twist = -sl * R.range(10, 32) * DEG;
+        q.leanZ -= R.range(0, 0.06);
+      } else if (kind === 'guard_long') {
+        // 롱 가드: 앞손을 길게 뻗어 거리를 재고, 뒷손은 턱 옆
+        q[Wl] = aim([-sl * R.range(0.0, 0.16), R.range(-0.02, 0.16), armLen * R.range(0.8, 0.96)]);
+      } else {
+        // 크로스 가드: 두 팔을 얼굴 앞에서 교차
+        q.lw = [-R.range(0.26, 0.4), R.range(0.0, 0.16), R.range(0.14, 0.24)];
+        q.rw = [R.range(0.26, 0.4), R.range(-0.06, 0.12), R.range(0.14, 0.24)];
+        q.lp = [0.3, -1, 0.3]; q.rp = [-0.3, -1, 0.3];
+      }
+      push(kind === 'guard_long' ? R.range(450, 850) : R.range(350, 700), q); // 롱 가드는 잽보다 확실히 느리게 뻗는다
+      hold = [T, T + R.range(600, 1100)];
+      push(hold[1] - hold[0], q);
+      push(R.range(350, 700), base);
       break;
     }
     case 'guard_down':
@@ -423,12 +570,12 @@ function makeCase(seed, kind) {
     const truth = {};
     for (const i of IDS) truth[i] = { x: cam[i][0] - hip[0], y: -(cam[i][1] - hip[1]), z: cam[i][2] - hip[2] };
     prev = { lm, world };
-    frames.push({ t, lm, world, truth, hold: hold ? t >= hold[0] + 60 && t <= hold[1] : false });
+    frames.push({ t, lm, world, truth, hold: hold ? t >= hold[0] + 60 && t <= hold[1] : false, base: t < pre - 80 });
     t += (1000 / fps) * R.range(0.85, 1.2);
   }
 
   const expect = STRIKES.includes(kind) ? kind + '/' + side : null;
-  return { kind, side, stance, aspect, expect, frames, hasHold: !!hold, meta: { fps, lag, zComp, yaw: yaw0 / DEG, D, sc, nZ, nScr, full } };
+  return { kind, side, stance, aspect, expect, frames, hasHold: !!hold, impact, guardType: GUARD_TYPE[kind] || null, meta: { fps, lag, zComp, yaw: yaw0 / DEG, D, sc, nZ, nScr, full } };
 }
 
-module.exports = { makeCase, STRIKES, DEFENSE, NEGATIVES, rng };
+module.exports = { makeCase, STRIKES, LEG_STRIKES, DEFENSE, NEGATIVES, GUARD_TYPE, rng };

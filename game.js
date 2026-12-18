@@ -314,11 +314,12 @@
       const r = this.detector.update(lm, world, t);
       for (const e of r.events) {
         this.combat.noteStrike(e);
-        this.ui.move(`${SIDE[e.side]}${e.type.endsWith('kick') ? '발' : '손'} ${root.MoveDetector.LABELS[e.type]}`);
+        this.ui.move(`${SIDE[e.side]}${e.type === 'knee' ? '무릎' : e.type === 'elbow' ? '팔꿈치' : e.type.endsWith('kick') ? '발' : '손'} ${root.MoveDetector.LABELS[e.type]}`);
       }
       this.ui.states(r.state);
       const o = this.mapper.update(lm, world, t, hands);
       if (!o) return;
+      this.combat.addJoints(o.limbs);
       if (this.koT < 0) {
         this.combat.applyAssist(o.limbs, t);
         for (const h of this.combat.update(o.limbs, t)) this.onHit(h);
@@ -336,7 +337,7 @@
       const k = Math.min(1, h.damage / 20);
       // 맞은 방향으로 밀린다
       const lp = this.targets && this.targets.limbs[h.limb];
-      const vx = lp ? lp.vel.x : 0, vy = lp ? lp.vel.y : 0;
+      const vx = lp && lp.vel ? lp.vel.x : 0, vy = lp && lp.vel ? lp.vel.y : 0;
       const n = Math.hypot(vx, vy) || 1;
       rig.vx += (vx / n) * (Math.abs(vx) > 1.5 ? 1 : 0.3) * 9 * k;
       rig.vy += 7 * k + Math.max(0, vy / n) * 3 * k;

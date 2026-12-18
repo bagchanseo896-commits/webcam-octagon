@@ -5,13 +5,12 @@ const MoveDetector = require(path.join(__dirname, '..', 'detector.js'));
 const { makeCase, STRIKES, DEFENSE, NEGATIVES } = require('./sim.js');
 
 const KINDS = [...STRIKES, ...DEFENSE, ...NEGATIVES];
-// 타격 7종에 무게를 더 둔다
-const WEIGHTED = [...STRIKES, ...STRIKES, ...STRIKES, ...DEFENSE, ...DEFENSE, ...NEGATIVES];
+const WEIGHTED = [...STRIKES, ...STRIKES, ...DEFENSE, ...NEGATIVES];
 
 function runCase(c, params, opts = {}) {
-  const det = new MoveDetector({ stance: c.stance, aspect: opts.noAspect ? 1 : c.aspect, params });
+  const det = new MoveDetector({ stance: c.stance, aspect: opts.noAspect ? 1 : c.aspect, params, model: opts.model });
   const ev = [];
-  let holdN = 0, duckN = 0, slipL = 0, slipR = 0, idleBad = 0, n = 0, guardN = 0;
+  let holdN = 0, duckN = 0, slipL = 0, slipR = 0, idleBad = 0, n = 0, guardOk = 0;
   for (const f of c.frames) {
     const r = det.update(f.lm, f.world, f.t);
     for (const e of r.events) ev.push(e.type + '/' + e.side);
@@ -19,33 +18,32 @@ function runCase(c, params, opts = {}) {
     if (f.hold) {
       holdN++;
       if (r.state.duck) duckN++;
-      if (r.state.guard) guardN++;
+      if (c.guardType && r.state.guardType === c.guardType) guardOk++;
       if (r.state.slip === 'left') slipL++;
       if (r.state.slip === 'right') slipR++;
     }
     if ((!c.hasHold || c.kind.startsWith('guard')) && (r.state.duck || r.state.slip)) idleBad++;
   }
   let ok, why = '';
+  const first = () => ev[0].split('/')[0];
   if (c.expect) {
     ok = ev.length === 1 && ev[0] === c.expect;
-    if (!ok) why = ev.length === 0 ? 'miss' : ev.length > 1 && ev.includes(c.expect) ? 'extra:' + (ev.filter((e) => e !== c.expect)[0] || 'double/').split('/')[0] : 'wrong:' + ev[0].split('/')[0] + (ev[0].split('/')[1] !== c.side ? '(side)' : '');
+    if (!ok) why = ev.length === 0 ? 'miss' : ev.length > 1 && ev.includes(c.expect) ? 'extra:' + (ev.filter((e) => e !== c.expect)[0] || 'double/').split('/')[0] : 'wrong:' + first() + (ev[0].split('/')[1] !== c.side ? '(side)' : '');
   } else if (c.kind === 'duck') {
     ok = ev.length === 0 && duckN >= holdN * 0.5;
-    if (!ok) why = ev.length ? 'false:' + ev[0].split('/')[0] : 'miss';
+    if (!ok) why = ev.length ? 'false:' + first() : 'miss';
   } else if (c.kind.startsWith('guard')) {
-    // 가드를 올리면 유지 구간의 80% 이상 가드로, 내리면 80% 이상 가드 아님으로 나와야 한다
-    const good = c.kind === 'guard' ? guardN >= holdN * 0.8 : guardN <= holdN * 0.2;
+    // 유지 구간의 80% 이상에서 가드 종류를 맞혀야 한다 (내린 자세는 '가드 없음')
+    const good = guardOk >= holdN * 0.8;
     ok = ev.length === 0 && good && idleBad <= n * 0.1;
-    if (!ok) why = ev.length ? 'false:' + ev[0].split('/')[0] : !good ? (c.kind === 'guard' ? 'miss' : 'false:guard') : 'false:state';
+    if (!ok) why = ev.length ? 'false:' + first() : !good ? 'guard-type' : 'false:state';
   } else if (c.kind === 'slip') {
     const hit = c.side === 'left' ? slipL : slipR;
     ok = ev.length === 0 && hit >= holdN * 0.5;
-    if (!ok) why = ev.length ? 'false:' + ev[0].split('/')[0] : 'miss';
+    if (!ok) why = ev.length ? 'false:' + first() : 'miss';
   } else {
-    const strikeFree = ev.length === 0;
-    const kickCases = ['front_kick', 'middle_kick', 'high_kick'].includes(c.kind);
-    ok = strikeFree && (kickCases || idleBad <= n * 0.1);
-    if (!ok) why = ev.length ? 'false:' + ev[0].split('/')[0] : 'false:state';
+    ok = ev.length === 0 && idleBad <= n * 0.1;
+    if (!ok) why = ev.length ? 'false:' + first() : 'false:state';
   }
   return { ok, why };
 }

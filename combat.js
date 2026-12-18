@@ -39,9 +39,20 @@
     }
 
     // 동작 판정기가 타격을 인식하면 알려 준다 (보정과 대미지 보너스에 쓴다)
+    // 팔꿈치와 무릎도 치는 부위로 넣는다 (엘보, 니킥)
+    addJoints(limbs) {
+      for (const s of ['left', 'right']) {
+        const h = limbs[s + 'Hand'], f = limbs[s + 'Foot'];
+        if (h && h.visible && h.mid) limbs[s + 'Elbow'] = { pos: h.mid, visible: true, arm: true, side: s, joint: true };
+        if (f && f.visible && f.mid) limbs[s + 'Knee'] = { pos: f.mid, visible: true, arm: false, side: s, joint: true };
+      }
+      return limbs;
+    }
+
     noteStrike(ev) {
-      const kick = ev.type.endsWith('kick');
-      this.strike[ev.side + (kick ? 'Foot' : 'Hand')] = { t: ev.t, type: ev.type, power: ev.power };
+      // 어느 부위로 친 동작인가: 엘보는 팔꿈치, 니킥은 무릎, 킥은 발, 나머지는 손
+      const part = ev.type === 'elbow' ? 'Elbow' : ev.type === 'knee' ? 'Knee' : ev.type.endsWith('kick') ? 'Foot' : 'Hand';
+      this.strike[ev.side + part] = { t: ev.t, type: ev.type, power: ev.power };
     }
 
     /**
@@ -67,8 +78,10 @@
         const pull = 0.5 * a * w;
         const p = l.pos;
         // 훅·어퍼컷은 원래 가까이 붙어서 치는 주먹이라, 제자리에서 쳐도 닿도록 더 많이 밀어 준다
-        const close = s.type === 'hook' || s.type === 'uppercut';
-        l.pos = { x: p.x + (best.x - p.x) * pull, y: p.y + (best.y - p.y) * pull, z: p.z - (close ? 0.32 : 0.12) * a * w };
+        const close = s.type === 'hook' || s.type === 'uppercut' || s.type === 'body_hook' || s.type === 'elbow' || s.type === 'knee';
+        // 엘보와 니킥은 붙어서 쓰는 기술이라 가장 많이 밀어 준다
+        const reach = s.type === 'elbow' || s.type === 'knee' ? 0.75 : close ? 0.32 : 0.12;
+        l.pos = { x: p.x + (best.x - p.x) * pull, y: p.y + (best.y - p.y) * pull, z: p.z - reach * a * w };
         l.assisted = true;
       }
       return limbs;
@@ -104,6 +117,34 @@
         const tr = (this.trail[key] = this.trail[key] || []);
         tr.push(this.prev[key]);
         while (tr.length && t - tr[0].t > 220) tr.shift();
+        if (l.joint) {
+          // 팔꿈치·무릎은 엘보·니킥으로 인식됐을 때만 타격으로 친다 (숙이거나 걸을 때 무릎이 닿는 것은 제외).
+          // 인식은 끝까지 친 직후에 오므로, 방금 지나온 궤적에서 가장 깊이 들어간 지점으로 판정한다.
+          const s = this.strike[key];
+          if (!s || s.used || t - s.t > 120 || t - (this.lastHit[key] || -1e9) < this.cooldownMs || tr.length < 3) continue;
+          s.used = true;
+          let deep = tr[0], speed = 0;
+          for (let i = 1; i < tr.length; i++) {
+            if (tr[i].z < deep.z) deep = tr[i];
+            const dt = (tr[i].t - tr[i - 1].t) / 1000;
+            if (dt > 0) speed = Math.max(speed, Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y, tr[i].z - tr[i - 1].z) / dt);
+          }
+          speed = Math.min(speed, 9);
+          if (speed < this.minSpeed) continue;
+          const a = this.assist;
+          let best = null, bd = 1e9;
+          for (const z of zones) { const d = Math.hypot(deep.x - z.x, deep.y - z.y); if (d < bd) { bd = d; best = z; } }
+          if (!best) continue;
+          const pt = { x: deep.x + (best.x - deep.x) * 0.5 * a, y: deep.y + (best.y - deep.y) * 0.5 * a, z: deep.z - 0.75 * a };
+          const lr = l.arm ? LIMB_R.arm : LIMB_R.leg;
+          if (Math.hypot(pt.x - best.x, pt.y - best.y) > best.r + lr || pt.z - best.z > best.r + lr) continue;
+          const damage = Math.round(Math.min(24, Math.max(1, (speed - 0.5) * 3.2)) * best.mult * 1.3 * 1.2);
+          this.health = Math.max(0, this.health - damage);
+          this.lastHit[key] = t;
+          this.lastHit[key.replace('Elbow', 'Hand').replace('Knee', 'Foot')] = t;
+          hits.push({ limb: key, side: l.side, arm: l.arm, zone: best.name, zoneLabel: best.label, speed, damage, point: { x: best.x, y: best.y, z: best.z + best.r }, type: s.type, open: false, t, ko: this.health <= 0 });
+          continue;
+        }
         if (!l.visible || !prev || t - prev.t > 250 || t <= prev.t) continue;
         if (t - (this.lastHit[key] || -1e9) < this.cooldownMs) continue;
         const seg = { x: cur.x - prev.x, y: cur.y - prev.y, z: cur.z - prev.z };

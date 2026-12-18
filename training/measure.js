@@ -55,6 +55,7 @@ function measure(count, seed0, assist) {
           }
         }
       }
+      com.addJoints(o.limbs);
       com.applyAssist(o.limbs, f.t);
       for (const h of com.update(o.limbs, f.t)) {
         anyHit = true;

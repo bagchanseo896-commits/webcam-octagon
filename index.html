@@ -97,6 +97,7 @@
   </aside>
 </main>
 
+<script src="model.js"></script>
 <script src="detector.js"></script>
 <script src="tracker.js"></script>
 <script>
@@ -127,7 +128,7 @@
   function onMove(ev) {
     counts[ev.type]++;
     renderCounts();
-    const name = `${SIDE[ev.side]}${ev.type.endsWith('kick') ? '발' : '손'} ${LABELS[ev.type]}`;
+    const name = `${SIDE[ev.side]}${ev.type === 'knee' ? '무릎' : ev.type === 'elbow' ? '팔꿈치' : ev.type.endsWith('kick') ? '발' : '손'} ${LABELS[ev.type]}`;
     const f = $('flash');
     f.textContent = LABELS[ev.type] + '!';
     f.classList.add('show');
@@ -165,13 +166,24 @@
   // ---- 내 동작 녹화: 안내에 따라 동작을 하면 관절 좌표를 파일로 저장한다 ----
   // 이 파일로 판정 기준을 내 몸과 내 카메라에 맞게 다시 조정한다. 영상은 저장하지 않고 관절 좌표(숫자)만 저장한다.
   const REC_STEPS = [
-    { kind: 'guard', text: '가드 올리고 가만히 서 있기', secs: 5, n: 0 },
+    { kind: 'guard', text: '하이 가드: 두 손을 얼굴 옆에 올리고 가만히 서 있기', secs: 5, n: 0 },
+    { kind: 'guard_philly', text: '필리 쉘: 앞손은 배 앞으로 내리고 뒷손은 턱 옆에', secs: 5, n: 0 },
+    { kind: 'guard_long', text: '롱 가드: 앞손을 앞으로 길게 뻗고 뒷손은 턱 옆에', secs: 5, n: 0 },
+    { kind: 'guard_cross', text: '크로스 가드: 두 팔을 얼굴 앞에서 교차', secs: 5, n: 0 },
     { kind: 'jab', text: '잽 5번 (앞손으로 쭉 뻗기)', secs: 9, n: 5 },
     { kind: 'straight', text: '스트레이트 5번 (뒷손으로 쭉 뻗기)', secs: 9, n: 5 },
     { kind: 'hook', side: 'left', text: '왼손 훅 5번', secs: 9, n: 5 },
     { kind: 'hook', side: 'right', text: '오른손 훅 5번', secs: 9, n: 5 },
     { kind: 'uppercut', side: 'left', text: '왼손 어퍼컷 5번', secs: 9, n: 5 },
     { kind: 'uppercut', side: 'right', text: '오른손 어퍼컷 5번', secs: 9, n: 5 },
+    { kind: 'overhand', text: '오버핸드 5번 (뒷손을 머리 위로 크게 돌려 내리치기)', secs: 10, n: 5 },
+    { kind: 'body_jab', text: '보디 잽 5번 (자세를 낮추고 앞손으로 배 높이)', secs: 10, n: 5 },
+    { kind: 'body_straight', text: '보디 스트레이트 5번 (뒷손으로 배 높이)', secs: 10, n: 5 },
+    { kind: 'body_hook', text: '보디 훅 5번 (옆구리 높이 훅, 편한 손으로)', secs: 10, n: 5 },
+    { kind: 'elbow', text: '엘보 5번 (팔을 접은 채 팔꿈치로 가로 치기)', secs: 10, n: 5 },
+    { kind: 'knee', text: '니킥 5번 (무릎을 앞으로 올려 치기)', secs: 12, n: 5 },
+    { kind: 'low_kick', text: '로우킥 5번 (허벅지·종아리 높이 돌려차기)', secs: 12, n: 5 },
+    { kind: 'side_kick', text: '옆차기 5번 (몸을 옆으로 돌려 발바닥으로 밀어 차기)', secs: 12, n: 5 },
     { kind: 'front_kick', text: '앞차기 5번 (편한 발로)', secs: 12, n: 5 },
     { kind: 'middle_kick', text: '미들킥 5번 (옆구리 높이 돌려차기)', secs: 12, n: 5 },
     { kind: 'high_kick', text: '하이킥 5번 (머리 높이 돌려차기)', secs: 12, n: 5 },
@@ -247,7 +259,7 @@
       events.forEach(onMove);
       setPill('sTrack', state.tracking, null, !state.tracking);
       setPill('sLegs', state.legsVisible, null, state.tracking && !state.legsVisible);
-      setPill('sGuard', state.guard);
+      setPill('sGuard', state.guard, state.guard ? MoveDetector.GUARD_LABELS[state.guardType] : '가드');
       setPill('sDuck', state.duck);
       setPill('sSlip', !!state.slip, state.slip ? `피하기 (${SIDE[state.slip]}쪽)` : '피하기');
       if (rec.on) recTick(now, res);
