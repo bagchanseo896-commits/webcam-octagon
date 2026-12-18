@@ -1,0 +1,242 @@
+// 몸 매핑: 웹캠 관절 좌표를 1인칭 게임 속 내 머리·손·발 위치로 옮긴다.
+// 인식된 모션을 재생하는 게 아니라 실제 움직임을 그대로 따라가고, 보정만 얹는다.
+//   1) 깊이 복원: 웹캠은 앞뒤 거리를 잘 못 재므로, 팔·다리 뼈 길이로 앞으로 뻗은 정도를 계산한다
+//   2) 떨림 제거: 느릴 때는 부드럽게, 빠를 때는 지연 없이 따라가는 필터(One Euro)
+// 좌표계(미터): 원점 = 평소 눈 위치, X = 내 오른쪽, Y = 위, Z = 뒤 (앞으로 뻗으면 Z가 음수)
+(function (root) {
+  'use strict';
+
+  const P = {
+    nose: 0, lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16,
+    lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnkle: 27, rAnkle: 28,
+  };
+  const LIMBS = {
+    leftHand: { a: P.lShoulder, b: P.lElbow, c: P.lWrist, arm: true, side: 'left' },
+    rightHand: { a: P.rShoulder, b: P.rElbow, c: P.rWrist, arm: true, side: 'right' },
+    leftFoot: { a: P.lHip, b: P.lKnee, c: P.lAnkle, arm: false, side: 'left' },
+    rightFoot: { a: P.rHip, b: P.rKnee, c: P.rAnkle, arm: false, side: 'right' },
+  };
+
+  // 속도에 따라 부드러움을 바꾸는 필터
+  class OneEuro {
+    constructor(minCutoff, beta) {
+      this.minCutoff = minCutoff;
+      this.beta = beta;
+      this.x = null;
+      this.dx = 0;
+    }
+    static alpha(cutoff, dt) {
+      const tau = 1 / (2 * Math.PI * cutoff);
+      return 1 / (1 + tau / dt);
+    }
+    filter(v, dt) {
+      if (this.x === null) {
+        this.x = v;
+        return v;
+      }
+      const dx = (v - this.x) / dt;
+      this.dx += (dx - this.dx) * OneEuro.alpha(1.5, dt);
+      const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+      this.x += (v - this.x) * OneEuro.alpha(cutoff, dt);
+      return this.x;
+    }
+  }
+  class Vec3Filter {
+    constructor(minCutoff, beta) {
+      this.f = [new OneEuro(minCutoff, beta), new OneEuro(minCutoff, beta), new OneEuro(minCutoff, beta)];
+    }
+    set(minCutoff, beta) {
+      for (const f of this.f) {
+        f.minCutoff = minCutoff;
+        f.beta = beta;
+      }
+    }
+    filter(p, dt) {
+      // 앞뒤(z)는 웹캠이 가장 못 재는 방향이라 더 부드럽게 한다
+      this.f[2].minCutoff = this.f[0].minCutoff * 0.6;
+      return { x: this.f[0].filter(p.x, dt), y: this.f[1].filter(p.y, dt), z: this.f[2].filter(p.z, dt) };
+    }
+  }
+
+  const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const lerp = (a, b, k) => a + (b - a) * k;
+
+  class BodyMapper {
+    constructor(opts = {}) {
+      this.assist = opts.assist === undefined ? 0.5 : opts.assist; // 보정 강도 0(날것) ~ 1(강하게)
+      this.aspect = opts.aspect || 1;
+      this.reachGain = opts.reachGain || 2.2; // 가드 거리(reachFree)를 넘어 뻗은 만큼을 키워 상대에게 닿게 한다
+      this.reachFree = 0.22; // 이 거리까지는 실제 그대로 (가드 자세가 상대에게 닿지 않게)
+      this.spread = opts.spread || 1.5; // 손을 좌우로 벌려 시야를 덜 가리게 한다
+      this.minVis = 0.5;
+      this.reset();
+    }
+
+    reset() {
+      this.bone = {}; // 뼈 길이 추정 (m)
+      this.filters = {};
+      this.prev = {};
+      this.base = null;
+      this.scale = null;
+      this.scale0 = null; // 시작할 때의 몸 크기 (앞뒤 이동 기준)
+      this.width3d = null;
+      this.lastT = null;
+      this.headZ = null;
+      this.out = null;
+    }
+
+    limbLen(key, i, measured, typical) {
+      // 뼈 길이: 측정값의 최댓값을 천천히 잊으면서 기억한다 (옆으로 뻗었을 때가 가장 정확)
+      const id = key + i;
+      const cur = this.bone[id] === undefined ? typical : this.bone[id];
+      // 떨림 한 번에 길이가 튀지 않게, 더 길게 측정돼도 조금씩만 늘린다
+      const next = measured > cur ? cur + (measured - cur) * 0.04 : cur * 0.9997;
+      this.bone[id] = Math.min(Math.max(next, typical * 0.8), typical * 1.3);
+      return this.bone[id];
+    }
+
+    /**
+     * @param {Array} raw 화면 좌표 관절 (x,y 0~1, visibility)
+     * @param {Array} world 3D 관절 (m, 골반 원점, x 화면 오른쪽, y 아래, z 카메라 쪽이 음수)
+     * @param {number} t ms
+     */
+    update(raw, world, t) {
+      const ok = (i) => raw[i] && (raw[i].visibility === undefined || raw[i].visibility >= this.minVis);
+      if (!raw || !world || !ok(P.lShoulder) || !ok(P.rShoulder)) return this.out;
+      const dt = this.lastT === null ? 1 / 30 : Math.min(Math.max((t - this.lastT) / 1000, 0.004), 0.2);
+      this.lastT = t;
+      const a = this.assist;
+      const sizeK = Math.min(Math.max(d3(world[P.lShoulder], world[P.rShoulder]) / 0.38, 0.75), 1.3);
+      const depthBlend = Math.min(1, 0.3 + a); // 뼈 길이로 복원한 깊이를 얼마나 믿을지
+      const cutoff = lerp(5, 1.4, a);
+      const beta = lerp(3, 1.2, a);
+
+      const sMid = {
+        x: (world[P.lShoulder].x + world[P.rShoulder].x) / 2,
+        y: (world[P.lShoulder].y + world[P.rShoulder].y) / 2,
+        z: (world[P.lShoulder].z + world[P.rShoulder].z) / 2,
+      };
+      const hMid = {
+        x: (world[P.lHip].x + world[P.rHip].x) / 2,
+        y: (world[P.lHip].y + world[P.rHip].y) / 2,
+        z: (world[P.lHip].z + world[P.rHip].z) / 2,
+      };
+
+      // ---- 머리: 화면에서 코가 움직인 만큼 게임 속 시점도 움직인다 (숙이기·피하기가 그대로 반영) ----
+      const head = { x: 0, y: 0, z: 0 };
+      if (ok(P.nose)) {
+        const nx = raw[P.nose].x, ny = raw[P.nose].y / this.aspect;
+        const sx = raw[P.lShoulder].x - raw[P.rShoulder].x, sy = (raw[P.lShoulder].y - raw[P.rShoulder].y) / this.aspect;
+        const w2 = Math.hypot(sx, sy);
+        const w3xy = Math.hypot(world[P.lShoulder].x - world[P.rShoulder].x, world[P.lShoulder].y - world[P.rShoulder].y);
+        // 화면 길이 / 미터: 어깨, 몸통 옆선, 골반을 함께 써서 몸을 틀어도 흔들리지 않게 한다
+        let sum2 = w2, sum3 = w3xy;
+        if (ok(P.lHip) && ok(P.rHip)) {
+          for (const [i, j] of [[P.lShoulder, P.lHip], [P.rShoulder, P.rHip], [P.lHip, P.rHip]]) {
+            sum2 += Math.hypot(raw[i].x - raw[j].x, (raw[i].y - raw[j].y) / this.aspect);
+            sum3 += Math.hypot(world[i].x - world[j].x, world[i].y - world[j].y);
+          }
+        }
+        const k = sum2 / Math.max(sum3, 0.08);
+        this.scale = this.scale === null ? k : this.scale + (k - this.scale) * Math.min(1, dt / 0.3);
+        // 앞뒤 이동: 화면에서 몸이 커지면 카메라(상대) 쪽으로 다가간 것
+        if (this.scale0 === null) {
+          this.scale0 = this.scale;
+          this.t0 = t;
+        }
+        const settling = t - this.t0 < 1500; // 처음 1.5초는 기준 크기를 잡는 시간
+        const camDist = 0.75 / this.scale0; // 카메라까지 거리 추정 (m)
+        let move = settling ? 0 : camDist * (1 - this.scale0 / this.scale);
+        move = Math.sign(move) * Math.max(0, Math.abs(move) - 0.03); // 3cm 이하의 흔들림은 무시
+        head.z = -Math.max(-0.6, Math.min(0.6, move));
+        this.scale0 += (this.scale - this.scale0) * Math.min(1, dt / (settling ? 0.4 : 20)); // 기준은 아주 천천히 따라간다
+        if (!this.base) this.base = { x: nx, y: ny };
+        head.x = -(nx - this.base.x) / this.scale; // 화면 오른쪽 = 내 왼쪽
+        head.y = -(ny - this.base.y) / this.scale;
+        // 평소 위치는 천천히 따라간다. 크게 움직인 동안(피하는 중)에는 거의 멈춘다
+        const moved = Math.hypot(head.x, head.y);
+        const follow = Math.min(1, dt / (moved > 0.08 ? 8 : 1.5));
+        this.base.x += (nx - this.base.x) * follow;
+        this.base.y += (ny - this.base.y) * follow;
+      }
+      const headF = this.filt('head', head, dt, cutoff * 0.7, beta);
+      headF.z = this.headZ = this.headZ === undefined || this.headZ === null ? head.z : this.headZ + (head.z - this.headZ) * Math.min(1, dt / 0.18);
+
+      // ---- 팔·다리 ----
+      const out = { t, head: headF, limbs: {}, legsVisible: ok(P.lAnkle) && ok(P.rAnkle) && ok(P.lKnee) && ok(P.rKnee) };
+      for (const key in LIMBS) {
+        const L = LIMBS[key];
+        const visible = ok(L.a) && ok(L.b) && ok(L.c) && (L.arm || out.legsVisible);
+        const typ = L.arm ? [0.29 * sizeK, 0.26 * sizeK] : [0.44 * sizeK, 0.43 * sizeK];
+        const pa = world[L.a], pb = world[L.b], pc = world[L.c];
+        const l1 = this.limbLen(key, 1, d3(pa, pb), typ[0]);
+        const l2 = this.limbLen(key, 2, d3(pb, pc), typ[1]);
+        // 깊이 복원: 화면에 보이는 길이가 뼈 길이보다 짧으면 그만큼 앞(또는 뒤)으로 뻗은 것
+        const lift = (p, q, len) => {
+          const dxy = Math.hypot(q.x - p.x, q.y - p.y);
+          const zmag = Math.sqrt(Math.max(len * len - dxy * dxy, 0));
+          const dzRaw = q.z - p.z;
+          const sign = dzRaw > 0.06 ? 1 : -1; // 확실히 뒤쪽일 때만 뒤로 본다
+          // 거의 옆으로 뻗은 자세에서는 계산이 떨림에 민감하므로 웹캠 깊이를 그대로 쓴다
+          const fore = 1 - Math.min(dxy / len, 1);
+          const k = Math.min(Math.max((fore - 0.04) / 0.22, 0), 1);
+          return lerp(dzRaw, sign * zmag, depthBlend * k * k * (3 - 2 * k));
+        };
+        const bz = pa.z + lift(pa, pb, l1);
+        const cz = bz + lift(pb, pc, l2);
+        const origin = L.arm ? sMid : hMid;
+        // 앞으로 뻗은 거리는 자기 어깨(골반)에서 잰다: 어깨가 앞에 있는 만큼은 그대로, 팔을 뻗은 만큼만 키운다
+        const aOff = pa.z - origin.z;
+        let lastSpread = 1;
+        const toGame = (p, z) => {
+          let x = -(p.x - origin.x), y = -(p.y - origin.y);
+          const zz = headF.z + aOff + this.gainZ(z - pa.z);
+          if (L.arm) {
+            // 손이 몸 가까이 있을 때만 좌우로 벌린다. 뻗을수록 실제 방향 그대로 (주먹이 상대 옆으로 빗나가지 않게)
+            const fwd = Math.min(Math.max((pa.z - z) / 0.35, 0), 1);
+            const sp = lerp(this.spread, 1, fwd);
+            x *= sp;
+            lastSpread = sp;
+            // 원점(눈)에서 어깨 중심까지: 아래로 17cm (어깨 높이로 뻗은 주먹이 상대 얼굴에 닿는 높이)
+            return { x: headF.x + x, y: headF.y - 0.17 * sizeK + y, z: 0.02 + zz };
+          }
+          // 골반 중심은 눈보다 약 72cm 아래
+          return { x: headF.x * 0.3 + x, y: -0.72 * sizeK + y, z: zz };
+        };
+        const end = this.filt(key, toGame(pc, cz), dt, cutoff, beta);
+        const mid = this.filt(key + 'mid', toGame(pb, bz), dt, cutoff, beta);
+        const pv = this.prev[key];
+        const vel = pv ? { x: (end.x - pv.x) / dt, y: (end.y - pv.y) / dt, z: (end.z - pv.z) / dt } : { x: 0, y: 0, z: 0 };
+        this.prev[key] = end;
+        // 보정·확대를 뺀 실제 크기의 상대 위치 (정확도 측정용: 어깨/골반 중심 기준, 미터)
+        const zz = aOff + this.ungainZ(end.z - (L.arm ? 0.02 : 0) - headF.z - aOff);
+        const phys = L.arm
+          ? { x: (end.x - headF.x) / lastSpread, y: end.y - headF.y + 0.17 * sizeK, z: zz }
+          : { x: end.x - headF.x * 0.3, y: end.y + 0.72 * sizeK, z: zz };
+        out.limbs[key] = { pos: end, mid, vel, speed: Math.hypot(vel.x, vel.y, vel.z), visible, side: L.side, arm: L.arm, phys };
+      }
+      this.out = out;
+      return out;
+    }
+
+    // 앞으로 뻗은 거리 확대: 가까운 구간은 그대로, 그 너머만 키운다
+    gainZ(z) {
+      const f = -z;
+      return f <= this.reachFree ? z : -(this.reachFree + (f - this.reachFree) * this.reachGain);
+    }
+    ungainZ(z) {
+      const f = -z;
+      return f <= this.reachFree ? z : -(this.reachFree + (f - this.reachFree) / this.reachGain);
+    }
+
+    filt(key, p, dt, cutoff, beta) {
+      if (!this.filters[key]) this.filters[key] = new Vec3Filter(cutoff, beta);
+      this.filters[key].set(cutoff, beta);
+      return this.filters[key].filter(p, dt);
+    }
+  }
+
+  BodyMapper.OneEuro = OneEuro;
+  if (typeof module !== 'undefined' && module.exports) module.exports = BodyMapper;
+  else root.BodyMapper = BodyMapper;
+})(typeof window !== 'undefined' ? window : globalThis);

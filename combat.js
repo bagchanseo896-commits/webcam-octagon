@@ -1,0 +1,147 @@
+// 타격 판정: 인식된 동작 이름이 아니라, 실제 손·발이 상대 몸에 닿았는지와 그 속도로 판정한다.
+// 그래서 목록에 없는 동작(내려찍기, 백피스트 등)도 닿으면 맞는다.
+// 좌표계는 bodymap.js와 같다: 원점 = 내 평소 눈 위치, X 오른쪽, Y 위, Z 뒤 (상대는 -Z 쪽)
+(function (root) {
+  'use strict';
+
+  const LIMB_R = { arm: 0.08, leg: 0.09 }; // 글러브·발 크기 (반지름, m)
+
+  class Combat {
+    constructor(opts = {}) {
+      this.oppDist = opts.oppDist || 0.7; // 상대까지 거리 (m)
+      this.assist = opts.assist === undefined ? 0.5 : opts.assist;
+      this.minSpeed = 1.8; // 이보다 느리게 닿으면 타격이 아니라 그냥 닿은 것 (m/s)
+      this.cooldownMs = 280;
+      this.minTravel = 0.16; // 최근 0.2초 동안 이만큼은 움직였어야 타격 (m)
+      this.maxHealth = 100;
+      this.reset();
+    }
+
+    reset() {
+      this.health = this.maxHealth;
+      this.prev = {};
+      this.trail = {}; // 최근 0.2초의 위치 (속도 계산용)
+      this.lastHit = {};
+      this.strike = {}; // 최근 인식된 타격 (팔·다리별)
+      this.offset = { x: 0, y: 0, z: 0 }; // 상대가 움직인 만큼 (게임이 넣어 준다)
+    }
+
+    // 상대의 맞는 부위 (구 모양)
+    zones() {
+      const o = this.offset, z = -this.oppDist + o.z;
+      return [
+        { name: 'head', label: '머리', x: o.x, y: -0.02 + o.y, z, r: 0.13, mult: 1.6 },
+        { name: 'body', label: '몸통', x: o.x, y: -0.36 + o.y, z, r: 0.2, mult: 1.0 },
+        { name: 'body', label: '몸통', x: o.x, y: -0.6 + o.y, z, r: 0.18, mult: 1.0 },
+        { name: 'leg', label: '다리', x: o.x - 0.11, y: -1.02, z, r: 0.13, mult: 0.6 },
+        { name: 'leg', label: '다리', x: o.x + 0.11, y: -1.02, z, r: 0.13, mult: 0.6 },
+      ];
+    }
+
+    // 동작 판정기가 타격을 인식하면 알려 준다 (보정과 대미지 보너스에 쓴다)
+    noteStrike(ev) {
+      const kick = ev.type.endsWith('kick');
+      this.strike[ev.side + (kick ? 'Foot' : 'Hand')] = { t: ev.t, type: ev.type, power: ev.power };
+    }
+
+    /**
+     * 보정: 타격이 인식된 순간에만 손·발을 가장 가까운 부위 쪽으로 살짝 끌어 주고 조금 더 뻗어 준다.
+     * 보정 강도 0이면 아무것도 하지 않는다. 평소 손 위치는 건드리지 않는다.
+     */
+    applyAssist(limbs, t) {
+      const a = this.assist;
+      if (a <= 0) return limbs;
+      const zones = this.zones();
+      for (const key in limbs) {
+        const s = this.strike[key], l = limbs[key];
+        if (!s || !l.visible) continue;
+        const age = t - s.t;
+        if (age < 0 || age > 200) continue;
+        const w = 1 - age / 200; // 인식 직후가 가장 강하고 0.2초에 걸쳐 사라진다
+        let best = null, bd = 1e9;
+        for (const z of zones) {
+          const d = Math.hypot(l.pos.x - z.x, l.pos.y - z.y);
+          if (d < bd) { bd = d; best = z; }
+        }
+        if (!best || bd > 0.45) continue; // 엉뚱한 방향으로 친 것은 끌어오지 않는다
+        const pull = 0.5 * a * w;
+        const p = l.pos;
+        // 훅·어퍼컷은 원래 가까이 붙어서 치는 주먹이라, 제자리에서 쳐도 닿도록 더 많이 밀어 준다
+        const close = s.type === 'hook' || s.type === 'uppercut';
+        l.pos = { x: p.x + (best.x - p.x) * pull, y: p.y + (best.y - p.y) * pull, z: p.z - (close ? 0.32 : 0.12) * a * w };
+        l.assisted = true;
+      }
+      return limbs;
+    }
+
+    // 약 0.1초 전의 위치 (현재 프레임 제외)
+    refPoint(key, t) {
+      const tr = this.trail[key];
+      if (!tr) return null;
+      let best = null;
+      for (const p of tr) {
+        if (t - p.t >= 90) best = p;
+        else break;
+      }
+      return best || (tr.length > 1 ? tr[0] : null);
+    }
+
+    /**
+     * @param limbs bodymap 결과의 limbs
+     * @param t ms
+     * @returns 이번 프레임에 들어간 타격 목록
+     */
+    update(limbs, t) {
+      const hits = [];
+      const zones = this.zones();
+      for (const key in limbs) {
+        const l = limbs[key];
+        const cur = l.pos, prev = this.prev[key];
+        this.prev[key] = { x: cur.x, y: cur.y, z: cur.z, t };
+        const tr = (this.trail[key] = this.trail[key] || []);
+        tr.push(this.prev[key]);
+        while (tr.length && t - tr[0].t > 220) tr.shift();
+        if (!l.visible || !prev || t - prev.t > 250 || t <= prev.t) continue;
+        if (t - (this.lastHit[key] || -1e9) < this.cooldownMs) continue;
+        const seg = { x: cur.x - prev.x, y: cur.y - prev.y, z: cur.z - prev.z };
+        const segLen = Math.hypot(seg.x, seg.y, seg.z);
+        // 속도는 약 0.1초 전 위치와 비교해 잰다 (한 프레임의 떨림이 타격으로 잡히지 않게)
+        const ref = this.refPoint(key, t) || prev;
+        const rdt = Math.max((t - ref.t) / 1000, 0.02);
+        const vel = { x: (cur.x - ref.x) / rdt, y: (cur.y - ref.y) / rdt, z: (cur.z - ref.z) / rdt };
+        const speed = Math.hypot(vel.x, vel.y, vel.z);
+        const lr = l.arm ? LIMB_R.arm : LIMB_R.leg;
+        for (const z of zones) {
+          const R = z.r + lr;
+          const wasIn = Math.hypot(prev.x - z.x, prev.y - z.y, prev.z - z.z) < R;
+          if (wasIn) continue; // 이미 닿아 있던 것은 새 타격이 아니다
+          // 이전 위치에서 지금 위치까지 움직인 선분이 부위에 닿았는지 (빠른 주먹이 뚫고 지나가지 않게)
+          let k = segLen > 1e-6 ? ((z.x - prev.x) * seg.x + (z.y - prev.y) * seg.y + (z.z - prev.z) * seg.z) / (segLen * segLen) : 0;
+          k = Math.min(1, Math.max(0, k));
+          const pt = { x: prev.x + seg.x * k, y: prev.y + seg.y * k, z: prev.z + seg.z * k };
+          if (Math.hypot(pt.x - z.x, pt.y - z.y, pt.z - z.z) >= R || speed < this.minSpeed) continue;
+          // 부위를 향해 들어온 움직임이어야 한다 (스치듯 지나가거나 몸 전체가 움직인 것은 제외)
+          const to = { x: z.x - ref.x, y: z.y - ref.y, z: z.z - ref.z };
+          const toward = (vel.x * to.x + vel.y * to.y + vel.z * to.z) / (Math.hypot(to.x, to.y, to.z) || 1e-6);
+          if (toward < speed * 0.5) continue;
+          // 충분히 먼 거리를 움직여 온 것이어야 한다 (제자리에서 떨리다 닿은 것은 제외)
+          const first = this.trail[key][0];
+          if (Math.hypot(cur.x - first.x, cur.y - first.y, cur.z - first.z) < this.minTravel) continue;
+          const s = this.strike[key];
+          const recognized = s && t - s.t < 300 && t - s.t > -150 ? s : null;
+          let damage = Math.min(22, Math.max(1, (speed - 0.5) * 3.2)) * z.mult * (l.arm ? 1 : 1.3);
+          if (recognized) damage *= 1.2;
+          damage = Math.round(damage);
+          this.health = Math.max(0, this.health - damage);
+          this.lastHit[key] = t;
+          hits.push({ limb: key, side: l.side, arm: l.arm, zone: z.name, zoneLabel: z.label, speed, damage, point: pt, type: recognized ? recognized.type : null, t, ko: this.health <= 0 });
+          break;
+        }
+      }
+      return hits;
+    }
+  }
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = Combat;
+  else root.Combat = Combat;
+})(typeof window !== 'undefined' ? window : globalThis);

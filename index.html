@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>1단계: 웹캠 동작 인식</title>
+<style>
+  :root { --bg:#0d0f12; --panel:#171a20; --line:#2a2f38; --text:#e8eaed; --dim:#9aa0a6; --hit:#ff4d3d; --ok:#3ddc84; --warn:#ffb020; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: "Pretendard","Malgun Gothic",system-ui,sans-serif; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0 12px 0 0; }
+  label { color:var(--dim); font-size:14px; display:flex; gap:6px; align-items:center; }
+  select, input[type=range] { accent-color:var(--hit); }
+  select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 8px; }
+  button { background:var(--hit); color:#fff; border:0; border-radius:8px; padding:8px 16px; font-size:15px; font-weight:700; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  main { display:grid; grid-template-columns: 1fr 300px; gap:16px; padding:16px 20px; }
+  .stage { position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:4/3; }
+  canvas { width:100%; height:100%; display:block; }
+  video { display:none; }
+  #flash { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none;
+    font-size:clamp(40px,9vw,110px); font-weight:900; color:#fff; text-shadow:0 0 24px var(--hit),0 4px 0 #000; opacity:0; transition:opacity .35s; }
+  #flash.show { opacity:1; transition:none; }
+  #msg { position:absolute; left:0; right:0; bottom:0; padding:10px 14px; background:rgba(0,0,0,.6); font-size:15px; }
+  #msg:empty { display:none; }
+  aside { display:flex; flex-direction:column; gap:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .card h2 { font-size:13px; color:var(--dim); margin:0 0 8px; font-weight:600; }
+  .counts { display:grid; grid-template-columns:1fr auto; gap:4px 8px; font-size:15px; }
+  .counts b { text-align:right; font-variant-numeric:tabular-nums; }
+  .states { display:flex; gap:6px; flex-wrap:wrap; }
+  .pill { padding:4px 10px; border-radius:999px; border:1px solid var(--line); color:var(--dim); font-size:13px; }
+  .pill.on { background:var(--ok); color:#000; border-color:var(--ok); font-weight:700; }
+  .pill.bad { background:var(--warn); color:#000; border-color:var(--warn); }
+  #log { list-style:none; margin:0; padding:0; font-size:14px; max-height:220px; overflow:auto; }
+  #log li { padding:3px 0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+  .bar { display:inline-block; height:8px; background:var(--hit); border-radius:4px; vertical-align:middle; }
+  .tip { color:var(--dim); font-size:13px; line-height:1.5; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🥊 1단계: 웹캠 동작 인식</h1>
+  <button id="start">카메라 켜기</button>
+  <label>자세
+    <select id="stance">
+      <option value="orthodox">오소독스 (왼손 앞)</option>
+      <option value="southpaw">사우스포 (오른손 앞)</option>
+    </select>
+  </label>
+  <label>민감도 <input id="sens" type="range" min="0.6" max="1.6" step="0.1" value="1" /> <span id="sensv">1.0</span></label>
+  <label><input id="showSkel" type="checkbox" checked /> 뼈대 표시</label>
+  <span id="fps" class="pill">FPS -</span>
+  <a href="game.html" style="color:#ff4d3d;font-weight:700;margin-left:auto">옥타곤 게임으로 가기 →</a>
+</header>
+
+<main>
+  <div class="stage">
+    <video id="video" playsinline muted></video>
+    <canvas id="canvas" width="1280" height="960"></canvas>
+    <div id="flash"></div>
+    <div id="msg">"카메라 켜기"를 누르고 카메라 권한을 허용해 주세요.</div>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h2>상태</h2>
+      <div class="states">
+        <span id="sTrack" class="pill">몸 인식</span>
+        <span id="sLegs" class="pill">다리 보임</span>
+        <span id="sGuard" class="pill">가드</span>
+        <span id="sDuck" class="pill">숙이기</span>
+        <span id="sSlip" class="pill">피하기</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>횟수</h2>
+      <div class="counts" id="counts"></div>
+    </div>
+    <div class="card">
+      <h2>최근 동작 (세기)</h2>
+      <ul id="log"></ul>
+    </div>
+    <div class="card tip">
+      카메라에서 <b>2~3m</b> 떨어져 머리부터 발끝까지 화면에 들어오게 서 주세요. 킥은 다리가 보여야 인식돼요. 펀치만 할 때도 <b>머리부터 골반까지</b>는 꼭 보여야 해요.
+      밝은 곳일수록 정확하고, 잘 안 잡히면 민감도를 올려 보세요.
+    </div>
+  </aside>
+</main>
+
+<script src="detector.js"></script>
+<script type="module">
+  import { PoseLandmarker, FilesetResolver, DrawingUtils } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs';
+
+  const WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm';
+  const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task';
+
+  const $ = (id) => document.getElementById(id);
+  const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
+  const detector = new MoveDetector();
+  const LABELS = MoveDetector.LABELS;
+  const SIDE = { left: '왼', right: '오른' };
+  const counts = Object.fromEntries(Object.keys(LABELS).map((k) => [k, 0]));
+  let landmarker, draw, running = false, lastVideoTime = -1, flashTimer;
+  let frames = 0, fpsT = performance.now();
+
+  function renderCounts() {
+    $('counts').innerHTML = Object.entries(LABELS).map(([k, v]) => `<span>${v}</span><b>${counts[k]}</b>`).join('');
+  }
+  renderCounts();
+
+  $('stance').onchange = (e) => (detector.stance = e.target.value);
+  $('sens').oninput = (e) => { detector.sensitivity = +e.target.value; $('sensv').textContent = (+e.target.value).toFixed(1); };
+
+  function setPill(id, on, text, bad = false) {
+    const el = $(id);
+    el.classList.toggle('on', on && !bad);
+    el.classList.toggle('bad', bad);
+    if (text) el.textContent = text;
+  }
+
+  function onMove(ev) {
+    counts[ev.type]++;
+    renderCounts();
+    const name = `${SIDE[ev.side]}${ev.type.endsWith('kick') ? '발' : '손'} ${LABELS[ev.type]}`;
+    const f = $('flash');
+    f.textContent = LABELS[ev.type] + '!';
+    f.classList.add('show');
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => f.classList.remove('show'), 250);
+    const li = document.createElement('li');
+    li.innerHTML = `<span>${name}</span><span class="bar" style="width:${Math.round(ev.power * 80)}px"></span>`;
+    $('log').prepend(li);
+    while ($('log').children.length > 30) $('log').lastChild.remove();
+    // 다음 단계(게임)에서 이 이벤트를 받아 타격으로 쓴다
+    window.dispatchEvent(new CustomEvent('fightmove', { detail: ev }));
+  }
+
+  async function init() {
+    $('start').disabled = true;
+    $('msg').textContent = '포즈 인식 모델을 불러오는 중이에요… (처음 한 번은 조금 걸려요)';
+    const fileset = await FilesetResolver.forVisionTasks(WASM);
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: MODEL, delegate },
+      runningMode: 'VIDEO',
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    try {
+      landmarker = await PoseLandmarker.createFromOptions(fileset, opts('GPU'));
+    } catch (e) {
+      console.warn('GPU 사용 실패, CPU로 전환', e);
+      landmarker = await PoseLandmarker.createFromOptions(fileset, opts('CPU'));
+    }
+    $('msg').textContent = '카메라를 켜는 중이에요…';
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
+      audio: false,
+    });
+    video.srcObject = stream;
+    await video.play();
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    detector.aspect = video.videoWidth / video.videoHeight; // 세로 좌표를 가로와 같은 단위로 맞춘다
+    document.querySelector('.stage').style.aspectRatio = `${video.videoWidth}/${video.videoHeight}`;
+    draw = new DrawingUtils(ctx);
+    $('msg').textContent = '';
+    $('start').textContent = '인식 중';
+    running = true;
+    requestAnimationFrame(loop);
+  }
+
+  function loop() {
+    if (!running) return;
+    const now = performance.now();
+    if (video.currentTime !== lastVideoTime) {
+      lastVideoTime = video.currentTime;
+      const res = landmarker.detectForVideo(video, now);
+      const lm = res.landmarks[0];
+      const world = res.worldLandmarks[0];
+
+      // 거울처럼 좌우 반전해서 그린다
+      ctx.save();
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      if (lm && $('showSkel').checked) {
+        draw.drawConnectors(lm, PoseLandmarker.POSE_CONNECTIONS, { color: '#ff4d3d', lineWidth: 4 });
+        draw.drawLandmarks(lm, { color: '#fff', fillColor: '#ff4d3d', radius: 4 });
+      }
+      ctx.restore();
+
+      const { events, state } = detector.update(lm, world, now);
+      events.forEach(onMove);
+      setPill('sTrack', state.tracking, null, !state.tracking);
+      setPill('sLegs', state.legsVisible, null, state.tracking && !state.legsVisible);
+      setPill('sGuard', state.guard);
+      setPill('sDuck', state.duck);
+      setPill('sSlip', !!state.slip, state.slip ? `피하기 (${SIDE[state.slip]}쪽)` : '피하기');
+      $('msg').textContent = state.tracking ? '' : '몸이 안 보여요. 카메라 앞에 서 주세요.';
+
+      frames++;
+      if (now - fpsT > 1000) {
+        $('fps').textContent = `FPS ${Math.round((frames * 1000) / (now - fpsT))}`;
+        frames = 0;
+        fpsT = now;
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+
+  $('start').onclick = () =>
+    init().catch((e) => {
+      console.error(e);
+      $('start').disabled = false;
+      $('msg').textContent =
+        e && e.name === 'NotAllowedError'
+          ? '카메라 권한이 거부됐어요. 주소창 왼쪽 자물쇠 아이콘에서 카메라를 허용해 주세요.'
+          : '시작하지 못했어요: ' + (e && e.message ? e.message : e) + ' (인터넷 연결을 확인해 주세요)';
+    });
+</script>
+</body>
+</html>
