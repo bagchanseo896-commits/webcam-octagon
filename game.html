@@ -72,7 +72,10 @@
   <input id="assist" type="range" min="0" max="100" step="5" value="0" />
   <div style="color:var(--dim);font-size:12px">기본은 꺼짐(0%): 내 움직임 그대로 판정해요. 올리면 인식된 타격을 상대 쪽으로 끌어 줍니다.</div>
   <label>상대와의 거리 <b id="vDist">0.70m</b></label>
-  <input id="dist" type="range" min="0.5" max="1.1" step="0.05" value="0.7" />
+  <input id="dist" type="range" min="0.5" max="1.6" step="0.05" value="0.7" />
+  <label>걸음 확대 <b id="vStep">2.5배</b></label>
+  <input id="step" type="range" min="1" max="4" step="0.5" value="2.5" />
+  <div style="color:var(--dim);font-size:12px">실제로 앞뒤로 움직인 거리를 이만큼 키워서 다가가고 물러나요.</div>
   <label>인식 민감도 <b id="vSens">1.0</b></label>
   <input id="sens" type="range" min="0.6" max="1.6" step="0.1" value="1" />
   <label>자세</label>
@@ -165,6 +168,7 @@
   addEventListener('resize', () => game.resize());
   $('assist').oninput = (e) => { game.setAssist(e.target.value / 100); $('vAssist').textContent = e.target.value + '%'; };
   game.setAssist(0);
+  $('step').oninput = (e) => { game.setStepGain(+e.target.value); $('vStep').textContent = (+e.target.value) + '배'; };
   $('dist').oninput = (e) => { game.setOppDist(+e.target.value); $('vDist').textContent = (+e.target.value).toFixed(2) + 'm'; };
   $('sens').oninput = (e) => { game.setSensitivity(+e.target.value); $('vSens').textContent = (+e.target.value).toFixed(1); };
   $('stance').onchange = (e) => game.setStance(e.target.value);

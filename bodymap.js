@@ -67,6 +67,8 @@
       this.aspect = opts.aspect || 1;
       this.reachGain = opts.reachGain || 2.2; // 가드 거리(reachFree)를 넘어 뻗은 만큼을 키워 상대에게 닿게 한다
       this.screenReach = opts.screenReach === undefined ? 1 : opts.screenReach; // 화면에서 잰 뻗은 거리를 쓰는 정도 (0이면 끔)
+      this.stepGain = opts.stepGain === undefined ? 2.5 : opts.stepGain; // 앞뒤 걸음 확대 배율
+      this.maxFwd = opts.maxFwd === undefined ? 0.4 : opts.maxFwd; // 앞으로 갈 수 있는 한계 (상대와의 거리 - 0.3m)
       this.reachFree = 0.22; // 이 거리까지는 실제 그대로 (가드 자세가 상대에게 닿지 않게)
       this.spread = opts.spread || 1.5; // 손을 좌우로 벌려 시야를 덜 가리게 한다
       this.handScale = opts.handScale || 1.25; // 손을 조금 크게 그려 잘 보이게 한다
@@ -161,8 +163,9 @@
         const camDist = this.camDist = 0.75 / this.scale0; // 카메라까지 거리 추정 (m)
         let move = settling ? 0 : camDist * (1 - this.scale0 / this.scale);
         move = Math.sign(move) * Math.max(0, Math.abs(move) - 0.03); // 3cm 이하의 흔들림은 무시
-        head.z = -Math.max(-0.6, Math.min(0.6, move));
-        this.scale0 += (this.scale - this.scale0) * Math.min(1, dt / (settling ? 0.4 : 20)); // 기준은 아주 천천히 따라간다
+        // 실제 걸음 확대: 앞뒤로 움직인 거리를 stepGain배로 키운다. 상대 바로 앞(maxFwd)에서 멈춘다
+        head.z = -Math.max(-1.5, Math.min(this.maxFwd, move * this.stepGain));
+        this.scale0 += (this.scale - this.scale0) * Math.min(1, dt / (settling ? 0.4 : 60)); // 기준은 아주 천천히 따라간다 (다가선 채로 있어도 거리가 금방 되돌아가지 않게)
         if (!this.base) this.base = { x: nx, y: ny };
         head.x = -(nx - this.base.x) / this.scale; // 화면 오른쪽 = 내 왼쪽
         head.y = -(ny - this.base.y) / this.scale;

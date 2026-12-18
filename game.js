@@ -283,6 +283,10 @@
     }
     setOppDist(d) {
       this.combat.oppDist = d;
+      this.mapper.maxFwd = Math.max(0, d - 0.3); // 상대를 뚫고 지나가지 않게
+    }
+    setStepGain(k) {
+      this.mapper.stepGain = k;
     }
     setSensitivity(v) {
       this.detector.sensitivity = v;
