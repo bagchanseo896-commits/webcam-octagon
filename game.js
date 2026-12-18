@@ -80,179 +80,83 @@
       m.quaternion.setFromUnitVectors(m.userData.up, d.multiplyScalar(1 / len));
     }
 
+    // 상대 선수: tools/sculpt.js 로 조각해 둔 몸(fighter-data.js)을 불러와 뼈대를 붙인다
     buildOpponent() {
-      const T = this.T;
+      const T = this.T, D = root.FIGHTER_DATA;
       this.tmpV = new T.Vector3();
-      const SKIN = 0xb9805f;
-      const skinMat = () => new T.MeshPhysicalMaterial({ color: SKIN, roughness: 0.52, clearcoat: 0.22, clearcoatRoughness: 0.45 });
-      const skin = skinMat();
-      const headMat = skinMat();
-      const dark = new T.MeshStandardMaterial({ color: 0x141210, roughness: 0.85 });
-      const glove = new T.MeshPhysicalMaterial({ color: 0x1f4fbf, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 });
-      const wrap = new T.MeshStandardMaterial({ color: 0x0f1116, roughness: 0.7 });
       const opp = (this.opp = new T.Group());
       opp.position.set(0, 0, -this.combat.oppDist);
       this.scene.add(opp);
-      const V = (x, y, z) => new T.Vector3(x, y, z);
-      const add = (parent, mesh) => { parent.add(mesh); return mesh; };
-      const sphere = (r, mat) => new T.Mesh(new T.SphereGeometry(r, 28, 20), mat);
-      const up = V(0, 1, 0);
-      // a에서 b로 가늘어지는 팔다리 마디, 양끝은 둥글게
-      const seg = (parent, a, b, ra, rb, mat) => {
-        const m = add(parent, new T.Mesh(new T.CylinderGeometry(rb, ra, 1, 20), mat));
-        m.userData.up = up;
-        this.setLimb(m, a, b);
-        add(parent, sphere(ra, mat)).position.copy(a);
-        add(parent, sphere(rb, mat)).position.copy(b);
-        return m;
-      };
-      const blob = (parent, p, r, sx, sy, sz, mat) => { const m = add(parent, sphere(r, mat)); m.position.copy(p); m.scale.set(sx, sy, sz); return m; };
-      const canvasTex = (w, h, draw) => {
-        const c = document.createElement('canvas');
-        c.width = w; c.height = h;
-        draw(c.getContext('2d'), w, h);
-        const t = new T.CanvasTexture(c);
-        t.colorSpace = T.SRGBColorSpace;
-        return t;
-      };
 
-      // ----- 하체: 왼발을 앞에 둔 자세 -----
-      const lower = (this.oppLower = add(opp, new T.Group()));
-      const legs = [
-        { sx: 1, hip: V(0.1, 0.92, 0.0), knee: V(0.15, 0.5, 0.17), ankle: V(0.16, 0.08, 0.1), yaw: 0.15 },   // 앞다리(왼쪽)
-        { sx: -1, hip: V(-0.1, 0.92, 0.0), knee: V(-0.17, 0.5, -0.02), ankle: V(-0.2, 0.08, -0.2), yaw: -0.6 } // 뒷다리
-      ];
-      const shortsTex = canvasTex(512, 128, (g, w, h) => {
-        g.fillStyle = '#0d0e12'; g.fillRect(0, 0, w, h);
-        g.fillStyle = '#1f4fbf'; g.fillRect(0, 0, w, 20);
-        g.fillStyle = '#f4f5f7'; g.font = '900 15px "Arial Black", Arial, sans-serif'; g.textAlign = 'center';
-        for (let i = 0; i < 4; i++) g.fillText('PFC', 64 + i * 128, 15);
-        g.fillStyle = '#1f4fbf'; g.fillRect(0, h - 8, w, 8);
+      const bones = D.bones.map((b) => { const o = new T.Bone(); o.name = b.name; return o; });
+      D.bones.forEach((b, i) => {
+        const p = b.parent < 0 ? [0, 0, 0] : D.bones[b.parent].pos;
+        bones[i].position.set(b.pos[0] - p[0], b.pos[1] - p[1], b.pos[2] - p[2]);
+        if (b.parent < 0) opp.add(bones[i]); else bones[b.parent].add(bones[i]);
       });
-      const shortsMat = new T.MeshStandardMaterial({ map: shortsTex, roughness: 0.85 });
-      const shortsPlain = new T.MeshStandardMaterial({ color: 0x0d0e12, roughness: 0.85 });
-      for (const L of legs) {
-        seg(lower, L.hip, L.knee, 0.092, 0.06, skin);
-        seg(lower, L.knee, L.ankle, 0.058, 0.04, skin);
-        const calf = L.knee.clone().lerp(L.ankle, 0.3); calf.z -= 0.022;
-        blob(lower, calf, 0.058, 0.95, 1.7, 1.05, skin);
-        const foot = blob(lower, V(L.ankle.x + Math.sin(L.yaw) * 0.07, 0.04, L.ankle.z + Math.cos(L.yaw) * 0.07), 0.05, 0.95, 0.72, 2.5, skin);
-        foot.rotation.y = L.yaw;
-        // 반바지 가랑이
-        const mid = L.hip.clone().lerp(L.knee, 0.62);
-        const leg = add(lower, new T.Mesh(new T.CylinderGeometry(0.1, 0.108, 1, 20, 1, false), shortsPlain));
-        leg.userData.up = up;
-        this.setLimb(leg, mid, L.hip.clone().add(V(0, 0.04, 0)));
-      }
-      const hips = add(lower, new T.Mesh(new T.CylinderGeometry(0.168, 0.185, 0.24, 28), shortsMat));
-      hips.position.set(0, 0.96, 0);
-      hips.scale.z = 0.72;
+      opp.updateMatrixWorld(true);
+      const skeleton = new T.Skeleton(bones);
+      const byName = (n) => bones[D.bones.findIndex((b) => b.name === n)];
+      this.oppUpper = byName('spine');
+      this.oppHead = byName('head');
+      this.oppBones = { armL: byName('armL'), foreL: byName('foreL'), armR: byName('armR'), foreR: byName('foreR') };
 
-      // ----- 상체 (맞으면 꺾인다): 골반 높이가 회전축 -----
-      const upper = (this.oppUpper = add(opp, new T.Group()));
-      upper.position.y = 1.0;
-      const pose = add(upper, new T.Group()); // 몸을 살짝 틀어 선 자세
-      pose.rotation.y = -0.28;
-      pose.rotation.x = 0.1;
-      const torsoTex = canvasTex(512, 512, (g, w, h) => {
-        g.fillStyle = '#b9805f'; g.fillRect(0, 0, w, h);
-        const soft = (fn, color, blur) => { g.save(); g.shadowColor = color; g.shadowBlur = blur; g.shadowOffsetX = 2000; g.translate(-2000, 0); g.fillStyle = g.strokeStyle = '#000'; fn(); g.restore(); };
-        const dk = 'rgba(70,34,20,0.55)', lt = 'rgba(255,226,200,0.35)';
-        const cx = w / 2;
-        // 옆구리와 등은 어둡게
-        const sg = g.createLinearGradient(0, 0, w, 0);
-        sg.addColorStop(0, 'rgba(60,30,18,0.38)'); sg.addColorStop(0.3, 'rgba(60,30,18,0.2)'); sg.addColorStop(0.5, 'rgba(0,0,0,0)');
-        sg.addColorStop(0.7, 'rgba(60,30,18,0.2)'); sg.addColorStop(1, 'rgba(60,30,18,0.38)');
-        g.fillStyle = sg; g.fillRect(0, 0, w, h);
-        // 아래가 v=0 이므로 y는 위에서부터: 가슴은 위쪽
-        const Y = (v) => h * (1 - v);
-        // 가슴 밑선과 가운데 골
-        soft(() => { g.lineWidth = 7; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(cx + s * 44, Y(0.74), 40, 34, 0, s > 0 ? 0.15 : 0.5, s > 0 ? Math.PI - 0.5 : Math.PI - 0.15); g.stroke(); } }, dk, 9);
-        soft(() => { g.fillRect(cx - 2, Y(0.86), 4, Y(0.1) - Y(0.86)); }, dk, 8);
-        // 복근 가로선
-        soft(() => { g.lineWidth = 4; for (const v of [0.5, 0.38, 0.26]) { g.beginPath(); g.moveTo(cx - 40, Y(v) - 3); g.quadraticCurveTo(cx, Y(v) + 5, cx + 40, Y(v) - 3); g.stroke(); } }, dk, 7);
-        // 복근 바깥선과 갈비 아래
-        soft(() => { g.lineWidth = 4; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(cx + s * 46, Y(0.6)); g.quadraticCurveTo(cx + s * 52, Y(0.35), cx + s * 34, Y(0.08)); g.stroke(); } }, 'rgba(70,34,20,0.4)', 9);
-        // 밝은 볼륨
-        soft(() => { for (const s of [-1, 1]) { g.beginPath(); g.ellipse(cx + s * 44, Y(0.8), 26, 16, 0, 0, 6.3); g.fill(); for (const v of [0.56, 0.44, 0.32]) { g.beginPath(); g.ellipse(cx + s * 21, Y(v), 12, 9, 0, 0, 6.3); g.fill(); } } }, lt, 14);
-        // 쇄골
-        soft(() => { g.lineWidth = 4; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(cx + s * 8, Y(0.93)); g.quadraticCurveTo(cx + s * 50, Y(0.955), cx + s * 92, Y(0.94)); g.stroke(); } }, dk, 6);
-        // 배꼽, 젖꼭지
-        g.fillStyle = 'rgba(60,28,18,0.7)'; g.beginPath(); g.ellipse(cx, Y(0.17), 3, 4.5, 0, 0, 6.3); g.fill();
-        g.fillStyle = 'rgba(120,62,48,0.75)'; for (const s of [-1, 1]) { g.beginPath(); g.arc(cx + s * 50, Y(0.725), 4, 0, 6.3); g.fill(); }
-      });
-      const bodyMat = skinMat();
-      bodyMat.map = torsoTex;
-      bodyMat.color.set(0xffffff);
-      const prof = [[0.132, 0], [0.136, 0.06], [0.146, 0.15], [0.166, 0.26], [0.19, 0.36], [0.196, 0.42], [0.17, 0.475], [0.1, 0.51], [0.06, 0.53]].map((p) => new T.Vector2(p[0], p[1]));
-      const torso = add(pose, new T.Mesh(new T.LatheGeometry(prof, 40, Math.PI, Math.PI * 2), bodyMat));
-      torso.scale.z = 0.66;
-      this.oppTorso = torso;
-      // 가슴 근육, 승모근
-      const chest = [];
-      for (const sx of [-1, 1]) {
-        chest.push(blob(pose, V(sx * 0.085, 0.365, 0.075), 0.1, 1, 0.72, 0.5, skin));
-        blob(pose, V(sx * 0.1, 0.5, -0.02), 0.075, 1.5, 0.6, 0.8, skin).rotation.z = -sx * 0.5;
+      const bytes = (s) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+      const toLin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+      const skinMat = () => new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.42, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
+      const cloth = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+      const glove = new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.28 });
+      this.flashMats = {};
+      for (const part of D.parts) {
+        const p16 = new Uint16Array(bytes(part.pos).buffer), n8 = new Int8Array(bytes(part.nrm).buffer), c8 = bytes(part.col), bi = bytes(part.bi), bw = bytes(part.bw);
+        const nv = p16.length / 3;
+        const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
+        for (let i = 0; i < nv; i++) {
+          for (let a = 0; a < 3; a++) {
+            pos[i * 3 + a] = part.min[a] + (p16[i * 3 + a] / 65535) * (part.max[a] - part.min[a]);
+            nrm[i * 3 + a] = n8[i * 3 + a] / 127;
+            col[i * 3 + a] = toLin(c8[i * 3 + a]);
+          }
+          si[i * 4] = bi[i * 2]; si[i * 4 + 1] = bi[i * 2 + 1];
+          sw[i * 4] = bw[i] / 255; sw[i * 4 + 1] = 1 - bw[i] / 255;
+        }
+        const ib = bytes(part.idx);
+        const g = new T.BufferGeometry();
+        g.setAttribute('position', new T.BufferAttribute(pos, 3));
+        g.setAttribute('normal', new T.BufferAttribute(nrm, 3));
+        g.setAttribute('color', new T.BufferAttribute(col, 3));
+        g.setAttribute('skinIndex', new T.BufferAttribute(si, 4));
+        g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4));
+        g.setIndex(new T.BufferAttribute(part.big ? new Uint32Array(ib.buffer) : new Uint16Array(ib.buffer), 1));
+        const skin = skinMat();
+        const mats = [skin, cloth, glove];
+        part.groups.forEach((gr, k) => g.addGroup(gr.start, gr.count, k));
+        const mesh = new T.SkinnedMesh(g, part.groups.map((gr) => mats[gr.mat]));
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        opp.add(mesh);
+        mesh.updateMatrixWorld(true);
+        mesh.bind(skeleton);
+        this.flashMats[part.name] = skin;
       }
-      const neck = add(pose, new T.Mesh(new T.CylinderGeometry(0.058, 0.07, 0.13, 18), skin));
-      neck.position.set(0, 0.55, 0.005);
-
-      // 머리
-      const head = (this.oppHead = add(upper, new T.Group()));
-      head.position.set(0, 0.6, 0.04);
-      const tilt = add(head, new T.Group());
-      tilt.rotation.x = 0.16; // 턱을 당긴다
-      const skull = blob(tilt, V(0, 0.03, -0.005), 0.1, 0.92, 1.08, 1.06, headMat);
-      this.oppSkull = skull;
-      blob(tilt, V(0, -0.045, 0.02), 0.078, 0.95, 0.9, 1.0, headMat); // 턱
-      blob(tilt, V(0, -0.012, 0.1), 0.013, 0.95, 1.7, 0.9, headMat); // 코
-      for (const sx of [-1, 1]) {
-        blob(tilt, V(sx * 0.093, 0.005, -0.01), 0.026, 0.4, 1.1, 0.75, headMat); // 귀
-        const eye = blob(tilt, V(sx * 0.036, 0.012, 0.089), 0.0125, 1.25, 0.7, 0.6, new T.MeshStandardMaterial({ color: 0xe9e4dc, roughness: 0.3 }));
-        blob(tilt, V(sx * 0.036, 0.012, 0.096), 0.0065, 1, 1, 0.5, dark);
-        const brow = add(tilt, new T.Mesh(new T.BoxGeometry(0.042, 0.009, 0.012), dark));
-        brow.position.set(sx * 0.038, 0.03, 0.094);
-        brow.rotation.z = -sx * 0.22;
-        void eye;
+      // 눈알
+      const hp = D.bones.find((b) => b.name === 'head').pos;
+      const white = new T.MeshPhysicalMaterial({ color: 0xe6e0d8, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 });
+      const iris = new T.MeshStandardMaterial({ color: 0x3a2416, roughness: 0.3 });
+      const pupil = new T.MeshBasicMaterial({ color: 0x050505 });
+      for (const e of D.eyes) {
+        const eye = new T.Group();
+        eye.position.set(e.pos[0] - hp[0], e.pos[1] - hp[1], e.pos[2] - hp[2]);
+        eye.rotation.x = D.headTilt - 0.1; // 살짝 치켜뜨고 나를 본다
+        eye.add(new T.Mesh(new T.SphereGeometry(e.r, 20, 14), white));
+        const ir = new T.Mesh(new T.SphereGeometry(0.0062, 16, 12), iris);
+        ir.position.z = e.r - 0.0046;
+        const pu = new T.Mesh(new T.SphereGeometry(0.003, 12, 8), pupil);
+        pu.position.z = e.r - 0.0012;
+        eye.add(ir, pu);
+        this.oppHead.add(eye);
       }
-      const mouth = add(tilt, new T.Mesh(new T.BoxGeometry(0.04, 0.005, 0.01), new T.MeshStandardMaterial({ color: 0x5a2a22, roughness: 0.6 })));
-      mouth.position.set(0, -0.062, 0.088);
-      // 짧게 깎은 머리와 수염 자국
-      const hairGeo = new T.SphereGeometry(0.102, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.4);
-      const hair = add(tilt, new T.Mesh(hairGeo, new T.MeshStandardMaterial({ color: 0x1a1613, roughness: 0.95 })));
-      hair.position.set(0, 0.034, -0.012);
-      hair.scale.set(0.94, 1.08, 1.08);
-      hair.rotation.x = -0.2;
-      const beard = add(tilt, new T.Mesh(new T.SphereGeometry(0.08, 24, 12, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45),
-        new T.MeshStandardMaterial({ color: 0x2a211c, roughness: 0.95, transparent: true, opacity: 0.45 })));
-      beard.position.set(0, -0.045, 0.02);
-      beard.scale.set(0.96, 0.92, 1.01);
-
-      // 가드 올린 팔
-      for (const sx of [-1, 1]) {
-        const lead = sx > 0;
-        const sh = V(sx * 0.2, 0.43, 0), el = V(sx * 0.235, 0.17, lead ? 0.15 : 0.1), wr = V(sx * (lead ? 0.1 : 0.085), lead ? 0.44 : 0.47, lead ? 0.3 : 0.2);
-        blob(pose, sh, 0.078, 1, 1.05, 1, skin); // 어깨
-        seg(pose, sh, el, 0.058, 0.045, skin);
-        blob(pose, sh.clone().lerp(el, 0.45).add(V(0, 0, 0.012)), 0.056, 1, 1.7, 1.05, skin); // 이두
-        seg(pose, el, wr, 0.047, 0.034, skin);
-        const dir = wr.clone().sub(el).normalize();
-        const cuff = add(pose, new T.Mesh(new T.CylinderGeometry(0.04, 0.04, 0.06, 16), wrap));
-        cuff.userData.up = up;
-        this.setLimb(cuff, wr.clone().addScaledVector(dir, -0.03), wr.clone().addScaledVector(dir, 0.03));
-        cuff.scale.x = cuff.scale.z = 1;
-        const fist = add(pose, new T.Group());
-        fist.position.copy(wr).addScaledVector(dir, 0.075);
-        fist.quaternion.setFromUnitVectors(up, dir);
-        blob(fist, V(0, 0, 0), 0.052, 1.05, 1.0, 0.95, skin); // 주먹
-        blob(fist, V(0, 0.022, 0.012), 0.05, 1.12, 0.75, 0.95, glove); // 너클 패드
-        blob(fist, V(0, -0.02, 0.0), 0.05, 1.08, 0.7, 1.0, glove); // 손등 패드
-        blob(fist, V(-sx * 0.045, -0.005, 0.02), 0.02, 1, 1.6, 1, skin); // 엄지
-      }
-      opp.traverse((m) => { if (m.isMesh && !m.material.transparent) { m.castShadow = true; m.receiveShadow = true; } });
-      this.flashMats = { head: headMat, body: bodyMat };
       this.rig = { head: { x: 0, y: 0, vx: 0, vy: 0 }, body: { x: 0, y: 0, vx: 0, vy: 0 }, flash: { head: 0, body: 0 } };
-      void chest; void neck;
     }
 
     buildPlayer() {
