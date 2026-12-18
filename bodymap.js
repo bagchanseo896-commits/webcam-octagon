@@ -7,7 +7,7 @@
   'use strict';
 
   const P = {
-    nose: 0, lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16,
+    nose: 0, lEye: 2, rEye: 5, lEar: 7, rEar: 8, lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16,
     lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnkle: 27, rAnkle: 28,
   };
   const LIMBS = {
@@ -68,6 +68,7 @@
       this.reachGain = opts.reachGain || 2.2; // 가드 거리(reachFree)를 넘어 뻗은 만큼을 키워 상대에게 닿게 한다
       this.reachFree = 0.22; // 이 거리까지는 실제 그대로 (가드 자세가 상대에게 닿지 않게)
       this.spread = opts.spread || 1.5; // 손을 좌우로 벌려 시야를 덜 가리게 한다
+      this.handScale = opts.handScale || 1.25; // 손을 조금 크게 그려 잘 보이게 한다
       this.minVis = 0.5;
       this.reset();
     }
@@ -82,6 +83,10 @@
       this.width3d = null;
       this.lastT = null;
       this.headZ = null;
+      this.rot = null;
+      this.rotF = null;
+      this.pitch0 = null;
+      this.hands = {};
       this.out = null;
     }
 
@@ -99,8 +104,9 @@
      * @param {Array} raw 화면 좌표 관절 (x,y 0~1, visibility)
      * @param {Array} world 3D 관절 (m, 골반 원점, x 화면 오른쪽, y 아래, z 카메라 쪽이 음수)
      * @param {number} t ms
+     * @param {object} [hands] 손가락 관절 { left: {world:[21]}, right: {...} } (없어도 된다)
      */
-    update(raw, world, t) {
+    update(raw, world, t, hands) {
       const ok = (i) => raw[i] && (raw[i].visibility === undefined || raw[i].visibility >= this.minVis);
       if (!raw || !world || !ok(P.lShoulder) || !ok(P.rShoulder)) return this.out;
       const dt = this.lastT === null ? 1 / 30 : Math.min(Math.max((t - this.lastT) / 1000, 0.004), 0.2);
@@ -160,10 +166,11 @@
         this.base.y += (ny - this.base.y) * follow;
       }
       const headF = this.filt('head', head, dt, cutoff * 0.7, beta);
+      const headRot = this.headRotation(raw, ok, dt);
       headF.z = this.headZ = this.headZ === undefined || this.headZ === null ? head.z : this.headZ + (head.z - this.headZ) * Math.min(1, dt / 0.18);
 
       // ---- 팔·다리 ----
-      const out = { t, head: headF, limbs: {}, legsVisible: ok(P.lAnkle) && ok(P.rAnkle) && ok(P.lKnee) && ok(P.rKnee) };
+      const out = { t, head: headF, headRot, limbs: {}, legsVisible: ok(P.lAnkle) && ok(P.rAnkle) && ok(P.lKnee) && ok(P.rKnee) };
       for (const key in LIMBS) {
         const L = LIMBS[key];
         const visible = ok(L.a) && ok(L.b) && ok(L.c) && (L.arm || out.legsVisible);
@@ -205,6 +212,7 @@
         };
         const end = this.filt(key, toGame(pc, cz), dt, cutoff, beta);
         const mid = this.filt(key + 'mid', toGame(pb, bz), dt, cutoff, beta);
+        const rootPos = this.filt(key + 'root', toGame(pa, pa.z), dt, cutoff, beta); // 어깨(골반) 위치
         const pv = this.prev[key];
         const vel = pv ? { x: (end.x - pv.x) / dt, y: (end.y - pv.y) / dt, z: (end.z - pv.z) / dt } : { x: 0, y: 0, z: 0 };
         this.prev[key] = end;
@@ -213,10 +221,67 @@
         const phys = L.arm
           ? { x: (end.x - headF.x) / lastSpread, y: end.y - headF.y + 0.17 * sizeK, z: zz }
           : { x: end.x - headF.x * 0.3, y: end.y + 0.72 * sizeK, z: zz };
-        out.limbs[key] = { pos: end, mid, vel, speed: Math.hypot(vel.x, vel.y, vel.z), visible, side: L.side, arm: L.arm, phys };
+        const limb = { pos: end, mid, root: rootPos, vel, speed: Math.hypot(vel.x, vel.y, vel.z), visible, side: L.side, arm: L.arm, phys };
+        if (L.arm) this.mapHand(key, limb, hands && hands[L.side], t, dt);
+        out.limbs[key] = limb;
       }
       this.out = out;
       return out;
+    }
+
+    // 고개 방향: 코가 두 귀의 가운데에서 벗어난 정도로 좌우·상하 회전을, 두 눈을 잇는 선으로 기울기를 구한다
+    headRotation(raw, ok, dt) {
+      const cur = this.rot || (this.rot = { yaw: 0, pitch: 0, roll: 0 });
+      if (!this.scale || !ok(P.nose) || !ok(P.lEar) || !ok(P.rEar)) return cur;
+      const A = this.aspect;
+      const hw = 0.15 * this.scale; // 머리 너비 약 15cm가 화면에서 차지하는 길이
+      const ex = (raw[P.lEar].x + raw[P.rEar].x) / 2, ey = (raw[P.lEar].y + raw[P.rEar].y) / 2 / A;
+      const clamp = (v) => Math.max(-1, Math.min(1, v));
+      const rx = (raw[P.nose].x - ex) / hw, ry = (raw[P.nose].y / A - ey) / hw;
+      if (this.pitch0 === null) this.pitch0 = ry;
+      this.pitch0 += (ry - this.pitch0) * Math.min(1, dt / 6); // 평소 고개 높이는 천천히 따라간다
+      let roll = cur.roll;
+      if (ok(P.lEye) && ok(P.rEye)) roll = Math.atan2((raw[P.lEye].y - raw[P.rEye].y) / A, raw[P.lEye].x - raw[P.rEye].x);
+      const f = this.rotF || (this.rotF = [new OneEuro(1.2, 0.8), new OneEuro(1.2, 0.8), new OneEuro(1.2, 0.8)]);
+      this.rot = {
+        yaw: f[0].filter(Math.asin(clamp(rx / 0.6)), dt), // +면 내 왼쪽을 본다
+        pitch: f[1].filter(Math.asin(clamp((ry - this.pitch0) / 0.6)), dt), // +면 아래를 본다
+        roll: f[2].filter(roll, dt), // +면 왼쪽 어깨 쪽으로 기울임
+      };
+      return this.rot;
+    }
+
+    // 손가락: 손목 위치에 손 모양(21개 관절)을 붙인다. 손을 못 잡은 프레임은 직전 모양을 잠깐 유지한다
+    mapHand(key, limb, hand, t, dt) {
+      const mem = this.hands[key] || (this.hands[key] = { rel: null, t: -1e9 });
+      if (hand && hand.world && hand.world.length >= 21) {
+        const w = hand.world, o = w[0], S = this.handScale;
+        const k = mem.rel ? Math.min(1, dt / 0.04) : 1;
+        const rel = [];
+        for (let i = 0; i < 21; i++) {
+          const p = { x: -(w[i].x - o.x) * S, y: -(w[i].y - o.y) * S, z: (w[i].z - o.z) * S };
+          const q = mem.rel && mem.rel[i];
+          rel.push(q ? { x: q.x + (p.x - q.x) * k, y: q.y + (p.y - q.y) * k, z: q.z + (p.z - q.z) * k } : p);
+        }
+        mem.rel = rel;
+        mem.t = t;
+      }
+      const d = { x: limb.pos.x - limb.mid.x, y: limb.pos.y - limb.mid.y, z: limb.pos.z - limb.mid.z };
+      const n = Math.hypot(d.x, d.y, d.z) || 1;
+      if (mem.rel && t - mem.t < 400) {
+        const r = mem.rel;
+        limb.fingers = r; // 손목 기준 상대 위치
+        const len = (a, b) => Math.hypot(r[a].x - r[b].x, r[a].y - r[b].y, r[a].z - r[b].z);
+        let ratio = 0;
+        for (const [tip, mcp] of [[8, 5], [12, 9], [16, 13], [20, 17]]) ratio += len(tip, 0) / (len(mcp, 0) || 1e-6) / 4;
+        limb.fist = Math.max(0, Math.min(1, (1.75 - ratio) / 0.6)); // 1이면 주먹, 0이면 편 손
+        // 때리는 지점: 주먹이면 손가락 뿌리(너클), 편 손이면 손바닥
+        limb.strikeOff = { x: (r[5].x + r[9].x + r[13].x + r[17].x) / 4, y: (r[5].y + r[9].y + r[13].y + r[17].y) / 4, z: (r[5].z + r[9].z + r[13].z + r[17].z) / 4 };
+      } else {
+        limb.fingers = null;
+        limb.fist = 1;
+        limb.strikeOff = { x: (d.x / n) * 0.08, y: (d.y / n) * 0.08, z: (d.z / n) * 0.08 };
+      }
     }
 
     // 앞으로 뻗은 거리 확대: 가까운 구간은 그대로, 그 너머만 키운다

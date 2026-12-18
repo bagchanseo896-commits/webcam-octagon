@@ -23,7 +23,7 @@
   @keyframes rise { from { opacity:1; margin-top:0; } to { opacity:0; margin-top:-70px; } }
   #pip { left:14px; bottom:14px; width:240px; border-radius:10px; overflow:hidden; border:1px solid var(--line); background:#000; }
   #pip canvas { width:100%; display:block; }
-  #pills { left:14px; bottom:206px; display:flex; gap:6px; flex-wrap:wrap; width:240px; }
+  #pills { left:14px; bottom:236px; display:flex; gap:6px; flex-wrap:wrap; width:240px; }
   .pill { padding:3px 9px; border-radius:999px; background:var(--panel); border:1px solid var(--line); color:var(--dim); font-size:12px; }
   .pill.on { background:var(--ok); color:#000; border-color:var(--ok); font-weight:700; }
   .pill.bad { background:var(--warn); color:#000; border-color:var(--warn); }
@@ -62,7 +62,7 @@
 </div>
 <div id="pills" class="hud">
   <span id="pTrack" class="pill">몸 인식</span><span id="pLegs" class="pill">다리</span>
-  <span id="pGuard" class="pill">가드</span><span id="pDuck" class="pill">숙이기</span><span id="pSlip" class="pill">피하기</span>
+  <span id="pMode" class="pill">추적</span><span id="pGuard" class="pill">가드</span><span id="pDuck" class="pill">숙이기</span><span id="pSlip" class="pill">피하기</span>
 </div>
 <div id="pip" class="hud"><canvas id="pipc" width="480" height="360"></canvas></div>
 
@@ -72,6 +72,8 @@
   <div style="color:var(--dim);font-size:12px">0%는 내 움직임 그대로, 높일수록 주먹이 상대 쪽으로 살짝 끌려가요.</div>
   <label>상대와의 거리 <b id="vDist">0.70m</b></label>
   <input id="dist" type="range" min="0.5" max="1.1" step="0.05" value="0.7" />
+  <label>인식 민감도 <b id="vSens">1.0</b></label>
+  <input id="sens" type="range" min="0.6" max="1.6" step="0.1" value="1" />
   <label>자세</label>
   <select id="stance"><option value="orthodox">오소독스 (왼손 앞)</option><option value="southpaw">사우스포 (오른손 앞)</option></select>
   <div class="row"><button id="recenter" class="ghost">위치 다시 맞추기</button><button id="again" class="ghost">처음 화면</button></div>
@@ -80,25 +82,23 @@
 <div id="msg" class="hud">
   <h1>🥊 웹캠 옥타곤</h1>
   <p id="msgText">카메라에서 2~3m 떨어져 서면 화면 속 글러브가 내 손을 그대로 따라와요. 실제로 상대 몸에 닿아야 맞고, 빠르게 칠수록 세게 들어가요.</p>
+  <label style="display:block;margin-bottom:12px;color:var(--dim);font-size:13px;pointer-events:auto"><input id="fingers" type="checkbox" checked /> 손가락·고개 방향까지 추적 (컴퓨터가 느리면 끄세요)</label>
   <div class="row"><button id="start">카메라로 시작</button><button id="demo" class="ghost">웹캠 없이 데모 보기</button></div>
 </div>
 
 <script src="detector.js"></script>
 <script src="bodymap.js"></script>
 <script src="combat.js"></script>
+<script src="tracker.js"></script>
 <script src="game.js"></script>
 <script>var module = { exports: {} };</script>
 <script src="training/sim.js"></script>
 <script>window.Sim = module.exports; module = undefined;</script>
 <script type="module">
   import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
-  import { PoseLandmarker, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs';
 
-  const WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm';
-  const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task';
   const $ = (id) => document.getElementById(id);
   const video = $('video'), pip = $('pipc'), pctx = pip.getContext('2d');
-  const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 
   // ---- HUD ----
   let moveTimer;
@@ -138,6 +138,7 @@
   addEventListener('resize', () => game.resize());
   $('assist').oninput = (e) => { game.setAssist(e.target.value / 100); $('vAssist').textContent = e.target.value + '%'; };
   $('dist').oninput = (e) => { game.setOppDist(+e.target.value); $('vDist').textContent = (+e.target.value).toFixed(2) + 'm'; };
+  $('sens').oninput = (e) => { game.setSensitivity(+e.target.value); $('vSens').textContent = (+e.target.value).toFixed(1); };
   $('stance').onchange = (e) => game.setStance(e.target.value);
   $('recenter').onclick = () => game.recenter();
   $('again').onclick = () => location.reload();
@@ -148,27 +149,12 @@
     frames++;
     if (now - fpsT > 1000) { $('sFps').textContent = Math.round((frames * 1000) / (now - fpsT)); frames = 0; fpsT = now; }
   };
-  function drawBones(lm, color) {
-    pctx.strokeStyle = color;
-    pctx.lineWidth = 4;
-    for (const [a, b] of BONES) {
-      if (!lm[a] || !lm[b] || lm[a].visibility < 0.5 || lm[b].visibility < 0.5) continue;
-      pctx.beginPath();
-      pctx.moveTo(lm[a].x * pip.width, lm[a].y * pip.height);
-      pctx.lineTo(lm[b].x * pip.width, lm[b].y * pip.height);
-      pctx.stroke();
-    }
-  }
-
   // ---- 웹캠 ----
-  let landmarker, lastVideoTime = -1;
+  let tracker, lastVideoTime = -1;
   async function startCamera() {
     $('start').disabled = $('demo').disabled = true;
-    $('msgText').textContent = '포즈 인식 모델을 불러오는 중이에요… (처음 한 번은 조금 걸려요)';
-    const fileset = await FilesetResolver.forVisionTasks(WASM);
-    const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numPoses: 1 });
-    try { landmarker = await PoseLandmarker.createFromOptions(fileset, opts('GPU')); }
-    catch (e) { landmarker = await PoseLandmarker.createFromOptions(fileset, opts('CPU')); }
+    $('msgText').textContent = '인식 모델을 불러오는 중이에요… (처음 한 번은 조금 걸려요)';
+    tracker = await createTracker({ hands: $('fingers').checked });
     $('msgText').textContent = '카메라를 켜는 중이에요…';
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
     video.srcObject = stream;
@@ -177,21 +163,22 @@
     pip.height = Math.round((480 * video.videoHeight) / video.videoWidth);
     game.setAspect(video.videoWidth / video.videoHeight);
     $('msg').classList.add('hide');
+    $('pMode').textContent = tracker.mode === 'holistic' ? '손가락 추적' : '몸만 추적';
+    $('pMode').classList.add('on');
     mode = 'cam';
   }
   function camStep(now) {
     if (video.currentTime === lastVideoTime) return;
     lastVideoTime = video.currentTime;
-    const res = landmarker.detectForVideo(video, now);
-    const lm = res.landmarks[0], world = res.worldLandmarks[0];
+    const res = tracker.detect(video, now);
     // 거울처럼 좌우 반전해서 작은 화면에 그린다
     pctx.save();
     pctx.translate(pip.width, 0);
     pctx.scale(-1, 1);
     pctx.drawImage(video, 0, 0, pip.width, pip.height);
-    if (lm) drawBones(lm, '#ff4d3d');
+    if (res) drawSkeleton(pctx, pip.width, pip.height, res);
     pctx.restore();
-    if (lm && world) game.onPose(lm, world, now);
+    if (res) game.onPose(res.lm, res.world, now, res.hands);
     else ui.states({ tracking: false });
     countFps(now);
   }
@@ -199,6 +186,26 @@
   // ---- 데모: 시뮬레이터가 만든 동작을 웹캠 대신 넣는다 ----
   const DEMO = ['jab', 'straight', 'hook', 'jab', 'uppercut', 'front_kick', 'duck', 'straight', 'middle_kick', 'slip', 'hook', 'high_kick'];
   const demo = { i: 0, c: null, f: 0, t0: 0, base: 0 };
+  // 데모용 손 모양: 손가락을 curl(0 편 손 ~ 1 주먹)만큼 말아 쥔 21개 관절 (MediaPipe 손 좌표와 같은 형식)
+  function demoHand(side, curl) {
+    const s = side === 'left' ? 1 : -1; // 화면에서 사람의 왼손은 x가 큰 쪽
+    const pts = [{ x: 0, y: 0, z: 0 }];
+    const chain = (start, dir, lens, bendAxis) => {
+      let p = start, d = dir;
+      pts.push(p);
+      for (const len of lens) {
+        const a = curl * 1.45;
+        d = bendAxis(d, a);
+        p = { x: p.x + d.x * len, y: p.y + d.y * len, z: p.z + d.z * len };
+        pts.push(p);
+      }
+    };
+    const toCam = (d, a) => ({ x: d.x, y: d.y * Math.cos(a) - d.z * Math.sin(a), z: d.z * Math.cos(a) + d.y * Math.sin(a) });
+    chain({ x: s * 0.03, y: -0.03, z: -0.01 }, { x: s * 0.75, y: -0.66, z: 0 }, [0.035, 0.03, 0.025], (d, a) => ({ x: d.x * Math.cos(a * 0.6) - s * 0.3 * Math.sin(a * 0.6), y: d.y, z: d.z - 0.3 * Math.sin(a * 0.6) }));
+    for (let k = 0; k < 4; k++) chain({ x: s * (0.03 - k * 0.02), y: -0.09 + Math.abs(k - 1) * 0.006, z: 0 }, { x: 0, y: -1, z: 0 }, [0.042 - k * 0.003, 0.026, 0.021], toCam);
+    return { world: pts };
+  }
+
   function nextDemo(now) {
     // 같은 사람·같은 카메라로 동작만 바꿔 가며 보여 준다
     let c;
@@ -226,12 +233,14 @@
       pctx.save();
       pctx.translate(pip.width, 0);
       pctx.scale(-1, 1);
-      drawBones(f.lm, '#ff4d3d');
+      drawSkeleton(pctx, pip.width, pip.height, { lm: f.lm });
       pctx.restore();
       pctx.fillStyle = '#9aa0a6';
       pctx.font = '20px sans-serif';
       pctx.fillText('데모: ' + (MoveDetector.LABELS[c.kind] || { duck: '숙이기', slip: '피하기' }[c.kind] || c.kind), 12, 28);
-      game.onPose(f.lm, f.world, demo.base + f.t);
+      // 손가락도 보이게: 평소에는 주먹, 숙이거나 피할 때는 손을 편다
+      const curl = c.kind === 'duck' || c.kind === 'slip' ? 0.15 : 0.92;
+      game.onPose(f.lm, f.world, demo.base + f.t, { left: demoHand('left', curl), right: demoHand('right', curl) });
       countFps(now);
     }
   }

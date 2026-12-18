@@ -36,6 +36,8 @@
       this.scene.fog = new T.Fog(0x07080b, 7, 16);
       this.camera = new T.PerspectiveCamera(78, 16 / 9, 0.04, 40);
       this.camera.position.set(0, EYE, CAM_BACK);
+      this.camera.rotation.order = 'YXZ';
+      this.camRot = { yaw: 0, pitch: 0, roll: 0 };
 
       this.buildArena();
       this.buildOpponent();
@@ -223,10 +225,13 @@
         const arm = key.endsWith('Hand');
         const end = new T.Mesh(arm ? new T.SphereGeometry(0.07, 20, 14) : new T.BoxGeometry(0.1, 0.08, 0.25), arm ? glove : skin);
         if (arm) end.scale.set(1, 1.1, 1.25);
-        const seg = this.limb(arm ? 0.045 : 0.06, skin);
-        end.visible = seg.visible = false;
-        this.scene.add(end, seg);
-        this.me[key] = { end, seg, pos: new T.Vector3(), mid: new T.Vector3(), has: false };
+        const seg = this.limb(arm ? 0.04 : 0.055, skin); // 아래팔 / 정강이
+        const seg2 = this.limb(arm ? 0.05 : 0.075, skin); // 위팔 / 허벅지
+        const joint = new T.Mesh(new T.SphereGeometry(arm ? 0.047 : 0.065, 14, 10), skin); // 팔꿈치 / 무릎
+        end.visible = seg.visible = seg2.visible = joint.visible = false;
+        this.scene.add(end, seg, seg2, joint);
+        this.me[key] = { end, seg, seg2, joint, pos: new T.Vector3(), mid: new T.Vector3(), root: new T.Vector3(), has: false };
+        if (arm) this.me[key].hand = this.buildHand(skin, glove);
       }
       const ring = new T.RingGeometry(0.05, 0.075, 24);
       for (let i = 0; i < 6; i++) {
@@ -237,6 +242,29 @@
       }
     }
 
+    // 손가락이 움직이는 손: 관절 21개와 그 사이의 뼈, 너클 위의 오픈핑거 글러브 패드
+    buildHand(skin, glove) {
+      const T = this.T;
+      const g = new T.Group();
+      g.visible = false;
+      this.scene.add(g);
+      const joints = [];
+      const jg = new T.SphereGeometry(1, 10, 8);
+      for (let i = 0; i < 21; i++) {
+        const pad = i === 5 || i === 9 || i === 13 || i === 17;
+        const m = new T.Mesh(jg, pad ? glove : skin);
+        m.scale.setScalar(pad ? 0.021 : i === 0 ? 0.022 : 0.0125);
+        g.add(m);
+        joints.push(m);
+      }
+      const bones = [];
+      const add = (a, b, r, mat) => { const m = this.limb(r, mat); g.add(m); bones.push({ a, b, m }); };
+      for (const [a, b] of root.HAND_BONES || []) add(a, b, 0.0115, skin);
+      for (const [a, b] of [[0, 9], [0, 13], [0, 5]]) add(a, b, 0.017, skin); // 손바닥을 채운다
+      for (const [a, b] of [[5, 9], [9, 13], [13, 17]]) add(a, b, 0.02, glove); // 글러브 패드
+      return { g, joints, bones, pts: joints.map(() => new T.Vector3()) };
+    }
+
     // ---------- 설정 ----------
     setAssist(a) {
       this.mapper.assist = a;
@@ -244,6 +272,9 @@
     }
     setOppDist(d) {
       this.combat.oppDist = d;
+    }
+    setSensitivity(v) {
+      this.detector.sensitivity = v;
     }
     setStance(s) {
       this.detector.stance = s;
@@ -268,14 +299,14 @@
     }
 
     // ---------- 추적 프레임 처리 ----------
-    onPose(lm, world, t) {
+    onPose(lm, world, t, hands) {
       const r = this.detector.update(lm, world, t);
       for (const e of r.events) {
         this.combat.noteStrike(e);
         this.ui.move(`${SIDE[e.side]}${e.type.endsWith('kick') ? '발' : '손'} ${root.MoveDetector.LABELS[e.type]}`);
       }
       this.ui.states(r.state);
-      const o = this.mapper.update(lm, world, t);
+      const o = this.mapper.update(lm, world, t, hands);
       if (!o) return;
       if (this.koT < 0) {
         this.combat.applyAssist(o.limbs, t);
@@ -303,7 +334,7 @@
       this.spark(h.point);
       this.thud(k, h.zone === 'head');
       this.ui.health(this.combat.health / this.combat.maxHealth);
-      this.ui.hit({ damage: h.damage, zone: h.zoneLabel, type: h.type ? root.MoveDetector.LABELS[h.type] : null, speed: h.speed, screen: this.project(h.point) });
+      this.ui.hit({ damage: h.damage, zone: h.zoneLabel, type: h.open ? '손바닥' : h.type ? root.MoveDetector.LABELS[h.type] : null, speed: h.speed, screen: this.project(h.point) });
       if (h.ko) {
         st.ko++;
         this.koT = 0;
@@ -366,23 +397,46 @@
       // 시점은 눈보다 조금 뒤에 둔다: 얼굴 가까이 올린 글러브가 화면을 다 가리지 않게
       cam.position.z += (hz + CAM_BACK - cam.position.z) * follow;
       this.shake *= Math.exp(-dt * 14);
-      cam.rotation.set((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake, -cam.position.x * 0.25);
+      // 고개를 돌리거나 기울이면 시점도 같이 움직인다 (화면을 계속 봐야 하므로 실제보다 조금 크게)
+      const hr = (o && o.headRot) || { yaw: 0, pitch: 0, roll: 0 };
+      const rot = this.camRot;
+      rot.yaw += (hr.yaw * 1.4 - rot.yaw) * follow;
+      rot.pitch += (hr.pitch * 1.4 - rot.pitch) * follow;
+      rot.roll += (hr.roll * 0.8 - rot.roll) * follow;
+      cam.rotation.set(-rot.pitch + (Math.random() - 0.5) * this.shake, rot.yaw + (Math.random() - 0.5) * this.shake, rot.roll - cam.position.x * 0.25);
 
       // 내 손과 발
       for (const key in this.me) {
         const m = this.me[key], l = o && o.limbs[key];
         const show = !!(l && l.visible && (l.arm || l.pos.y > -EYE + 0.3));
-        m.end.visible = m.seg.visible = show;
-        if (!show) { m.has = false; continue; }
+        m.end.visible = m.seg.visible = m.seg2.visible = m.joint.visible = show;
+        if (!show) { m.has = false; if (m.hand) m.hand.g.visible = false; continue; }
         const tp = this.tmpV.set(l.pos.x, l.pos.y + EYE, l.pos.z);
         if (!m.has) m.pos.copy(tp); else m.pos.lerp(tp, follow);
         const tm = this.tmpV.set(l.mid.x, l.mid.y + EYE, l.mid.z);
         if (!m.has) m.mid.copy(tm); else m.mid.lerp(tm, follow);
+        const tr = this.tmpV.set(l.root.x, l.root.y + EYE, l.root.z);
+        if (!m.has) m.root.copy(tr); else m.root.lerp(tr, follow);
         m.has = true;
+        // 어깨-팔꿈치-손목(골반-무릎-발목)을 따로 그려서 관절이 꺾이는 게 보이게 한다
+        this.setLimb(m.seg2, m.root, m.mid);
+        m.joint.position.copy(m.mid);
         m.end.position.copy(m.pos);
         this.setLimb(m.seg, m.mid, m.pos);
         m.end.quaternion.copy(m.seg.quaternion);
         if (!l.arm) m.end.rotateX(Math.PI / 2);
+        if (m.hand) {
+          const f = l.fingers;
+          m.hand.g.visible = !!f;
+          m.end.visible = !f; // 손가락을 못 잡으면 주먹 쥔 글러브로 보여 준다
+          if (f) {
+            for (let i = 0; i < 21; i++) {
+              m.hand.pts[i].set(m.pos.x + f[i].x, m.pos.y + f[i].y, m.pos.z + f[i].z);
+              m.hand.joints[i].position.copy(m.hand.pts[i]);
+            }
+            for (const b of m.hand.bones) this.setLimb(b.m, m.hand.pts[b.a], m.hand.pts[b.b]);
+          }
+        }
       }
 
       // 상대

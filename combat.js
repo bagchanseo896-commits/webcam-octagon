@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const LIMB_R = { arm: 0.08, leg: 0.09 }; // 글러브·발 크기 (반지름, m)
+  const LIMB_R = { arm: 0.065, leg: 0.09 }; // 글러브·발 크기 (반지름, m)
 
   class Combat {
     constructor(opts = {}) {
@@ -96,7 +96,10 @@
       const zones = this.zones();
       for (const key in limbs) {
         const l = limbs[key];
-        const cur = l.pos, prev = this.prev[key];
+        // 때리는 지점: 손은 손목이 아니라 너클(주먹 앞부분)
+        const so = l.strikeOff;
+        const cur = so ? { x: l.pos.x + so.x, y: l.pos.y + so.y, z: l.pos.z + so.z } : l.pos;
+        const prev = this.prev[key];
         this.prev[key] = { x: cur.x, y: cur.y, z: cur.z, t };
         const tr = (this.trail[key] = this.trail[key] || []);
         tr.push(this.prev[key]);
@@ -131,10 +134,12 @@
           const recognized = s && t - s.t < 300 && t - s.t > -150 ? s : null;
           let damage = Math.min(22, Math.max(1, (speed - 0.5) * 3.2)) * z.mult * (l.arm ? 1 : 1.3);
           if (recognized) damage *= 1.2;
+          const open = l.arm && l.fist !== undefined && l.fist < 0.35; // 손을 편 채로 치면 손바닥 치기
+          if (open) damage *= 0.6;
           damage = Math.round(damage);
           this.health = Math.max(0, this.health - damage);
           this.lastHit[key] = t;
-          hits.push({ limb: key, side: l.side, arm: l.arm, zone: z.name, zoneLabel: z.label, speed, damage, point: pt, type: recognized ? recognized.type : null, t, ko: this.health <= 0 });
+          hits.push({ limb: key, side: l.side, arm: l.arm, zone: z.name, zoneLabel: z.label, speed, damage, point: pt, type: recognized ? recognized.type : null, open, t, ko: this.health <= 0 });
           break;
         }
       }

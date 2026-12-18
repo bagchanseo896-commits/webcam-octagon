@@ -38,12 +38,18 @@
   .bar { display:inline-block; height:8px; background:var(--hit); border-radius:4px; vertical-align:middle; }
   .tip { color:var(--dim); font-size:13px; line-height:1.5; }
   @media (max-width: 900px) { main { grid-template-columns:1fr; } }
+  #recBox { position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:flex-start; padding-top:4%; pointer-events:none; text-align:center; text-shadow:0 2px 0 #000, 0 0 14px #000; }
+  #recBox.show { display:flex; }
+  #recStep { font-size:16px; color:#ffd166; }
+  #recText { font-size:clamp(24px,4.5vw,52px); font-weight:900; }
+  #recCount { font-size:clamp(40px,8vw,96px); font-weight:900; color:var(--hit); }
 </style>
 </head>
 <body>
 <header>
   <h1>🥊 1단계: 웹캠 동작 인식</h1>
   <button id="start">카메라 켜기</button>
+  <button id="rec" disabled style="background:#2a2f38">내 동작 녹화</button>
   <label>자세
     <select id="stance">
       <option value="orthodox">오소독스 (왼손 앞)</option>
@@ -61,6 +67,7 @@
     <video id="video" playsinline muted></video>
     <canvas id="canvas" width="1280" height="960"></canvas>
     <div id="flash"></div>
+    <div id="recBox"><div id="recStep"></div><div id="recText"></div><div id="recCount"></div></div>
     <div id="msg">"카메라 켜기"를 누르고 카메라 권한을 허용해 주세요.</div>
   </div>
 
@@ -91,19 +98,15 @@
 </main>
 
 <script src="detector.js"></script>
-<script type="module">
-  import { PoseLandmarker, FilesetResolver, DrawingUtils } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs';
-
-  const WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm';
-  const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task';
-
+<script src="tracker.js"></script>
+<script>
   const $ = (id) => document.getElementById(id);
   const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
   const detector = new MoveDetector();
   const LABELS = MoveDetector.LABELS;
   const SIDE = { left: '왼', right: '오른' };
   const counts = Object.fromEntries(Object.keys(LABELS).map((k) => [k, 0]));
-  let landmarker, draw, running = false, lastVideoTime = -1, flashTimer;
+  let tracker, running = false, lastVideoTime = -1, flashTimer;
   let frames = 0, fpsT = performance.now();
 
   function renderCounts() {
@@ -134,28 +137,12 @@
     li.innerHTML = `<span>${name}</span><span class="bar" style="width:${Math.round(ev.power * 80)}px"></span>`;
     $('log').prepend(li);
     while ($('log').children.length > 30) $('log').lastChild.remove();
-    // 다음 단계(게임)에서 이 이벤트를 받아 타격으로 쓴다
-    window.dispatchEvent(new CustomEvent('fightmove', { detail: ev }));
   }
 
   async function init() {
     $('start').disabled = true;
-    $('msg').textContent = '포즈 인식 모델을 불러오는 중이에요… (처음 한 번은 조금 걸려요)';
-    const fileset = await FilesetResolver.forVisionTasks(WASM);
-    const opts = (delegate) => ({
-      baseOptions: { modelAssetPath: MODEL, delegate },
-      runningMode: 'VIDEO',
-      numPoses: 1,
-      minPoseDetectionConfidence: 0.5,
-      minPosePresenceConfidence: 0.5,
-      minTrackingConfidence: 0.5,
-    });
-    try {
-      landmarker = await PoseLandmarker.createFromOptions(fileset, opts('GPU'));
-    } catch (e) {
-      console.warn('GPU 사용 실패, CPU로 전환', e);
-      landmarker = await PoseLandmarker.createFromOptions(fileset, opts('CPU'));
-    }
+    $('msg').textContent = '인식 모델을 불러오는 중이에요… (처음 한 번은 조금 걸려요)';
+    tracker = await createTracker(); // 게임과 같은 모델(몸 + 손가락)을 쓴다
     $('msg').textContent = '카메라를 켜는 중이에요…';
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
@@ -167,41 +154,105 @@
     canvas.height = video.videoHeight;
     detector.aspect = video.videoWidth / video.videoHeight; // 세로 좌표를 가로와 같은 단위로 맞춘다
     document.querySelector('.stage').style.aspectRatio = `${video.videoWidth}/${video.videoHeight}`;
-    draw = new DrawingUtils(ctx);
     $('msg').textContent = '';
     $('start').textContent = '인식 중';
+    $('rec').disabled = false;
+    $('rec').style.background = '';
     running = true;
     requestAnimationFrame(loop);
   }
+
+  // ---- 내 동작 녹화: 안내에 따라 동작을 하면 관절 좌표를 파일로 저장한다 ----
+  // 이 파일로 판정 기준을 내 몸과 내 카메라에 맞게 다시 조정한다. 영상은 저장하지 않고 관절 좌표(숫자)만 저장한다.
+  const REC_STEPS = [
+    { kind: 'guard', text: '가드 올리고 가만히 서 있기', secs: 5, n: 0 },
+    { kind: 'jab', text: '잽 5번 (앞손으로 쭉 뻗기)', secs: 9, n: 5 },
+    { kind: 'straight', text: '스트레이트 5번 (뒷손으로 쭉 뻗기)', secs: 9, n: 5 },
+    { kind: 'hook', side: 'left', text: '왼손 훅 5번', secs: 9, n: 5 },
+    { kind: 'hook', side: 'right', text: '오른손 훅 5번', secs: 9, n: 5 },
+    { kind: 'uppercut', side: 'left', text: '왼손 어퍼컷 5번', secs: 9, n: 5 },
+    { kind: 'uppercut', side: 'right', text: '오른손 어퍼컷 5번', secs: 9, n: 5 },
+    { kind: 'front_kick', text: '앞차기 5번 (편한 발로)', secs: 12, n: 5 },
+    { kind: 'middle_kick', text: '미들킥 5번 (옆구리 높이 돌려차기)', secs: 12, n: 5 },
+    { kind: 'high_kick', text: '하이킥 5번 (머리 높이 돌려차기)', secs: 12, n: 5 },
+    { kind: 'duck', text: '숙였다 일어나기 3번', secs: 8, n: 3 },
+    { kind: 'slip', text: '머리를 좌우로 피하기 4번 (왼-오-왼-오)', secs: 8, n: 4 },
+    { kind: 'idle', text: '타격 없이 편하게 움직이기 (걷기, 손 내리기, 머리 만지기)', secs: 8, n: 0 },
+  ];
+  const rec = { on: false, i: -1, phase: '', until: 0, segs: [], cur: null };
+  const r4 = (v) => Math.round(v * 10000) / 10000;
+  function recNext(now) {
+    rec.i++;
+    if (rec.i >= REC_STEPS.length) return recFinish();
+    rec.phase = 'ready';
+    rec.until = now + 3000;
+  }
+  function recTick(now, res) {
+    const st = REC_STEPS[rec.i];
+    $('recStep').textContent = `${rec.i + 1} / ${REC_STEPS.length}`;
+    $('recText').textContent = st.text;
+    const left = Math.max(0, Math.ceil((rec.until - now) / 1000));
+    if (rec.phase === 'ready') {
+      $('recCount').textContent = '준비 ' + left;
+      if (now >= rec.until) {
+        rec.phase = 'go';
+        rec.until = now + st.secs * 1000;
+        rec.cur = { kind: st.kind, side: st.side || null, expected: st.n, frames: [] };
+      }
+    } else {
+      $('recCount').textContent = '시작! ' + left;
+      if (res) rec.cur.frames.push({ t: Math.round(now), lm: res.lm.map((p) => [r4(p.x), r4(p.y), r4(p.visibility ?? 1)]), w: res.world.map((p) => [r4(p.x), r4(p.y), r4(p.z)]) });
+      if (now >= rec.until) {
+        rec.segs.push(rec.cur);
+        recNext(now);
+      }
+    }
+  }
+  function recFinish() {
+    rec.on = false;
+    $('recBox').classList.remove('show');
+    const data = { version: 1, when: new Date().toISOString(), stance: detector.stance, aspect: detector.aspect, model: tracker.mode, params: detector.p, segments: rec.segs };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = 'ufc-recording.json';
+    a.click();
+    $('msg').textContent = '녹화 끝! ufc-recording.json 파일이 다운로드 폴더에 저장됐어요. 이 파일을 Claude에게 전해 주세요.';
+    $('rec').disabled = false;
+  }
+  $('rec').onclick = () => {
+    rec.on = true;
+    rec.i = -1;
+    rec.segs = [];
+    $('rec').disabled = true;
+    $('recBox').classList.add('show');
+    recNext(performance.now());
+  };
 
   function loop() {
     if (!running) return;
     const now = performance.now();
     if (video.currentTime !== lastVideoTime) {
       lastVideoTime = video.currentTime;
-      const res = landmarker.detectForVideo(video, now);
-      const lm = res.landmarks[0];
-      const world = res.worldLandmarks[0];
+      const res = tracker.detect(video, now);
 
       // 거울처럼 좌우 반전해서 그린다
       ctx.save();
       ctx.translate(canvas.width, 0);
       ctx.scale(-1, 1);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      if (lm && $('showSkel').checked) {
-        draw.drawConnectors(lm, PoseLandmarker.POSE_CONNECTIONS, { color: '#ff4d3d', lineWidth: 4 });
-        draw.drawLandmarks(lm, { color: '#fff', fillColor: '#ff4d3d', radius: 4 });
-      }
+      if (res && $('showSkel').checked) drawSkeleton(ctx, canvas.width, canvas.height, res);
       ctx.restore();
 
-      const { events, state } = detector.update(lm, world, now);
+      const { events, state } = detector.update(res && res.lm, res && res.world, now);
       events.forEach(onMove);
       setPill('sTrack', state.tracking, null, !state.tracking);
       setPill('sLegs', state.legsVisible, null, state.tracking && !state.legsVisible);
       setPill('sGuard', state.guard);
       setPill('sDuck', state.duck);
       setPill('sSlip', !!state.slip, state.slip ? `피하기 (${SIDE[state.slip]}쪽)` : '피하기');
-      $('msg').textContent = state.tracking ? '' : '몸이 안 보여요. 카메라 앞에 서 주세요.';
+      if (rec.on) recTick(now, res);
+      else if (!state.tracking) $('msg').textContent = '몸이 안 보여요. 카메라 앞에 서 주세요.';
+      else if ($('msg').textContent.startsWith('몸이')) $('msg').textContent = '';
 
       frames++;
       if (now - fpsT > 1000) {
