@@ -77,6 +77,8 @@
       this.bone = {}; // 뼈 길이 추정 (m)
       this.filters = {};
       this.prev = {};
+      this.held = {};
+      this.headHold = null;
       this.base = null;
       this.scale = null;
       this.scale0 = null; // 시작할 때의 몸 크기 (앞뒤 이동 기준)
@@ -114,8 +116,9 @@
       const a = this.assist;
       const sizeK = Math.min(Math.max(d3(world[P.lShoulder], world[P.rShoulder]) / 0.38, 0.75), 1.3);
       const depthBlend = Math.min(1, 0.3 + a); // 뼈 길이로 복원한 깊이를 얼마나 믿을지
-      const cutoff = lerp(5, 1.4, a);
-      const beta = lerp(3, 1.2, a);
+      // 가만히 있을 때는 강하게 고르게 해서 떨림을 없애고, 빠르게 움직일 때는 바로 따라간다
+      const cutoff = lerp(2.6, 0.8, a);
+      const beta = lerp(7, 4.5, a);
 
       const sMid = {
         x: (world[P.lShoulder].x + world[P.rShoulder].x) / 2,
@@ -165,7 +168,10 @@
         this.base.x += (nx - this.base.x) * follow;
         this.base.y += (ny - this.base.y) * follow;
       }
-      const headF = this.filt('head', head, dt, cutoff * 0.7, beta);
+      // 시점은 손보다 훨씬 차분하게: 1cm 안쪽의 흔들림은 버리고, 천천히 따라간다
+      const hd = this.headHold || (this.headHold = { x: 0, y: 0, z: 0 });
+      for (const k of ['x', 'y', 'z']) { const d = head[k] - hd[k]; if (Math.abs(d) > 0.01) hd[k] += d - Math.sign(d) * 0.01; }
+      const headF = this.filt('head', { x: hd.x, y: hd.y, z: hd.z }, dt, 0.7, 3);
       const headRot = this.headRotation(raw, ok, dt);
       headF.z = this.headZ = this.headZ === undefined || this.headZ === null ? head.z : this.headZ + (head.z - this.headZ) * Math.min(1, dt / 0.18);
 
@@ -173,7 +179,15 @@
       const out = { t, head: headF, headRot, limbs: {}, legsVisible: ok(P.lAnkle) && ok(P.rAnkle) && ok(P.lKnee) && ok(P.rKnee) };
       for (const key in LIMBS) {
         const L = LIMBS[key];
-        const visible = ok(L.a) && ok(L.b) && ok(L.c) && (L.arm || out.legsVisible);
+        // 손이 얼굴 가까이 가면 손목이 잘 안 보인다고 나오지만 위치 추정은 계속 쓸 만하다.
+        // 그래서 팔은 어깨만 확실하면 낮은 확신도까지 받아 주고, 그래도 놓치면 0.8초 동안 마지막 자리를 지킨다.
+        const okLo = (i) => raw[i] && (raw[i].visibility === undefined || raw[i].visibility >= 0.12);
+        let visible = L.arm ? ok(L.a) && okLo(L.b) && okLo(L.c) : ok(L.a) && ok(L.b) && ok(L.c) && out.legsVisible;
+        const held = this.held[key];
+        if (!visible && L.arm && held && t - held.t < 800) {
+          out.limbs[key] = Object.assign({}, held.limb, { vel: { x: 0, y: 0, z: 0 }, speed: 0, heldOver: true });
+          continue;
+        }
         const typ = L.arm ? [0.29 * sizeK, 0.26 * sizeK] : [0.44 * sizeK, 0.43 * sizeK];
         const pa = world[L.a], pb = world[L.b], pc = world[L.c];
         const l1 = this.limbLen(key, 1, d3(pa, pb), typ[0]);
@@ -211,8 +225,8 @@
           return { x: headF.x * 0.3 + x, y: -0.72 * sizeK + y, z: zz };
         };
         const end = this.filt(key, toGame(pc, cz), dt, cutoff, beta);
-        const mid = this.filt(key + 'mid', toGame(pb, bz), dt, cutoff, beta);
-        const rootPos = this.filt(key + 'root', toGame(pa, pa.z), dt, cutoff, beta); // 어깨(골반) 위치
+        const mid = this.filt(key + 'mid', toGame(pb, bz), dt, cutoff * 0.75, beta);
+        const rootPos = this.filt(key + 'root', toGame(pa, pa.z), dt, cutoff * 0.5, beta * 0.6); // 어깨(골반) 위치
         const pv = this.prev[key];
         const vel = pv ? { x: (end.x - pv.x) / dt, y: (end.y - pv.y) / dt, z: (end.z - pv.z) / dt } : { x: 0, y: 0, z: 0 };
         this.prev[key] = end;
@@ -224,6 +238,7 @@
         const limb = { pos: end, mid, root: rootPos, vel, speed: Math.hypot(vel.x, vel.y, vel.z), visible, side: L.side, arm: L.arm, phys };
         if (L.arm) this.mapHand(key, limb, hands && hands[L.side], t, dt);
         out.limbs[key] = limb;
+        if (visible) this.held[key] = { t, limb };
       }
       this.out = out;
       return out;
@@ -232,23 +247,36 @@
     // 고개 방향: 코가 두 귀의 가운데에서 벗어난 정도로 좌우·상하 회전을, 두 눈을 잇는 선으로 기울기를 구한다
     headRotation(raw, ok, dt) {
       const cur = this.rot || (this.rot = { yaw: 0, pitch: 0, roll: 0 });
-      if (!this.scale || !ok(P.nose) || !ok(P.lEar) || !ok(P.rEar)) return cur;
+      if (!this.scale || !ok(P.nose) || !ok(P.lEar) || !ok(P.rEar) || !ok(P.lEye) || !ok(P.rEye)) return cur;
       const A = this.aspect;
       const hw = 0.15 * this.scale; // 머리 너비 약 15cm가 화면에서 차지하는 길이
+      // 손이 얼굴을 가리면 눈·코·귀 위치가 엉뚱하게 튄다. 그동안은 고개 방향을 그대로 둔다
+      for (const w of [P.lWrist, P.rWrist]) {
+        if (raw[w] && Math.hypot(raw[w].x - raw[P.nose].x, (raw[w].y - raw[P.nose].y) / A) < hw * 0.8) return cur;
+      }
       const ex = (raw[P.lEar].x + raw[P.rEar].x) / 2, ey = (raw[P.lEar].y + raw[P.rEar].y) / 2 / A;
-      const clamp = (v) => Math.max(-1, Math.min(1, v));
+      const earW = Math.abs(raw[P.lEar].x - raw[P.rEar].x);
+      const eyeDx = raw[P.lEye].x - raw[P.rEye].x;
+      // 얼굴이 정상적으로 잡혔는지: 왼쪽 눈·귀가 화면 오른쪽에 있어야 하고, 귀 사이가 머리 너비와 비슷해야 한다
+      if (eyeDx <= 0 || raw[P.lEar].x <= raw[P.rEar].x || earW < hw * 0.3 || earW > hw * 1.8) return cur;
+      const clamp = (v, m) => Math.max(-m, Math.min(m, v));
       const rx = (raw[P.nose].x - ex) / hw, ry = (raw[P.nose].y / A - ey) / hw;
       if (this.pitch0 === null) this.pitch0 = ry;
       this.pitch0 += (ry - this.pitch0) * Math.min(1, dt / 6); // 평소 고개 높이는 천천히 따라간다
-      let roll = cur.roll;
-      if (ok(P.lEye) && ok(P.rEye)) roll = Math.atan2((raw[P.lEye].y - raw[P.rEye].y) / A, raw[P.lEye].x - raw[P.rEye].x);
-      const f = this.rotF || (this.rotF = [new OneEuro(1.2, 0.8), new OneEuro(1.2, 0.8), new OneEuro(1.2, 0.8)]);
-      this.rot = {
-        yaw: f[0].filter(Math.asin(clamp(rx / 0.6)), dt), // +면 내 왼쪽을 본다
-        pitch: f[1].filter(Math.asin(clamp((ry - this.pitch0) / 0.6)), dt), // +면 아래를 본다
-        roll: f[2].filter(roll, dt), // +면 왼쪽 어깨 쪽으로 기울임
+      const target = {
+        yaw: clamp(Math.asin(clamp(rx / 0.6, 1)), 0.6), // +면 내 왼쪽을 본다
+        pitch: clamp(Math.asin(clamp((ry - this.pitch0) / 0.6, 1)), 0.45), // +면 아래를 본다
+        roll: clamp(Math.atan2((raw[P.lEye].y - raw[P.rEye].y) / A, eyeDx), 0.35), // +면 왼쪽 어깨 쪽으로 기울임
       };
-      return this.rot;
+      const f = this.rotF || (this.rotF = [new OneEuro(0.5, 0.6), new OneEuro(0.5, 0.6), new OneEuro(0.5, 0.6)]);
+      const next = {};
+      ['yaw', 'pitch', 'roll'].forEach((k, i) => {
+        // 한 번에 크게 튀는 값은 조금씩만 따라간다 (초당 최대 약 100도)
+        const lim = 1.8 * dt;
+        next[k] = cur[k] + clamp(f[i].filter(target[k], dt) - cur[k], lim);
+      });
+      this.rot = next;
+      return next;
     }
 
     // 손가락: 손목 위치에 손 모양(21개 관절)을 붙인다. 손을 못 잡은 프레임은 직전 모양을 잠깐 유지한다

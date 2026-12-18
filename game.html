@@ -77,6 +77,7 @@
   <label>자세</label>
   <select id="stance"><option value="orthodox">오소독스 (왼손 앞)</option><option value="southpaw">사우스포 (오른손 앞)</option></select>
   <label style="color:var(--text)"><input id="hq" type="checkbox" checked /> 고화질 그래픽 (끊기면 끄기)</label>
+  <label style="color:var(--text)"><input id="look" type="checkbox" checked /> 고개 돌리면 시점도 돌리기</label>
   <div class="row"><button id="recenter" class="ghost">위치 다시 맞추기</button><button id="again" class="ghost">처음 화면</button></div>
 </div>
 
@@ -161,6 +162,7 @@
   $('sens').oninput = (e) => { game.setSensitivity(+e.target.value); $('vSens').textContent = (+e.target.value).toFixed(1); };
   $('stance').onchange = (e) => game.setStance(e.target.value);
   $('hq').onchange = (e) => game.setQuality(e.target.checked);
+  $('look').onchange = (e) => { game.headLook = e.target.checked; };
   $('recenter').onclick = () => game.recenter();
   $('again').onclick = () => location.reload();
 

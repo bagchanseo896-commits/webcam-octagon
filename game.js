@@ -42,6 +42,7 @@
       this.camera.position.set(0, EYE, CAM_BACK);
       this.camera.rotation.order = 'YXZ';
       this.camRot = { yaw: 0, pitch: 0, roll: 0 };
+      this.headLook = true; // 고개 방향을 시점에 반영할지
 
       this.buildArena();
       this.buildOpponent();
@@ -404,18 +405,21 @@
       // 내 시점
       const cam = this.camera;
       const hx = o ? o.head.x : 0, hy = o ? o.head.y : 0, hz = o ? o.head.z : 0;
-      cam.position.x += (hx - cam.position.x) * follow;
-      cam.position.y += (EYE + hy - cam.position.y) * follow;
+      const camFollow = 1 - Math.exp(-dt * 12); // 시점은 손보다 차분하게 따라간다
+      cam.position.x += (hx - cam.position.x) * camFollow;
+      cam.position.y += (EYE + hy - cam.position.y) * camFollow;
       // 시점은 눈보다 조금 뒤에 둔다: 얼굴 가까이 올린 글러브가 화면을 다 가리지 않게
-      cam.position.z += (hz + CAM_BACK - cam.position.z) * follow;
+      cam.position.z += (hz + CAM_BACK - cam.position.z) * camFollow;
       this.shake *= Math.exp(-dt * 14);
-      // 고개를 돌리거나 기울이면 시점도 같이 움직인다 (화면을 계속 봐야 하므로 실제보다 조금 크게)
-      const hr = (o && o.headRot) || { yaw: 0, pitch: 0, roll: 0 };
+      // 고개를 돌리거나 기울이면 시점도 같이 움직인다. 작은 흔들림(약 2도)은 무시하고, 범위를 넘지 않게 막는다
+      const hr = (this.headLook && o && o.headRot) || { yaw: 0, pitch: 0, roll: 0 };
       const rot = this.camRot;
-      rot.yaw += (hr.yaw * 1.4 - rot.yaw) * follow;
-      rot.pitch += (hr.pitch * 1.4 - rot.pitch) * follow;
-      rot.roll += (hr.roll * 0.8 - rot.roll) * follow;
-      cam.rotation.set(-rot.pitch + (Math.random() - 0.5) * this.shake, rot.yaw + (Math.random() - 0.5) * this.shake, rot.roll - cam.position.x * 0.25);
+      const dz = (v, m) => { const a = Math.abs(v) - 0.035; return a <= 0 ? 0 : Math.sign(v) * Math.min(a, m); };
+      const rf = 1 - Math.exp(-dt * 7);
+      rot.yaw += (dz(hr.yaw, 0.55) - rot.yaw) * rf;
+      rot.pitch += (dz(hr.pitch, 0.4) - rot.pitch) * rf;
+      rot.roll += (dz(hr.roll, 0.3) * 0.5 - rot.roll) * rf;
+      cam.rotation.set(-rot.pitch + (Math.random() - 0.5) * this.shake, rot.yaw + (Math.random() - 0.5) * this.shake, rot.roll);
 
       // 내 손과 발
       for (const key in this.me) {
