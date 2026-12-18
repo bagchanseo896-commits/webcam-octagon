@@ -239,7 +239,12 @@
       for (const k of ['x', 'y', 'z']) { const d = head[k] - hd[k]; if (Math.abs(d) > 0.01) hd[k] += d - Math.sign(d) * 0.01; }
       const headF = this.filt('head', { x: hd.x, y: hd.y, z: hd.z }, dt, 0.7, 3);
       const headRot = this.headRotation(raw, ok, dt);
-      headF.z = this.headZ = this.headZ === undefined || this.headZ === null ? head.z : this.headZ + (head.z - this.headZ) * Math.min(1, dt / 0.18);
+      // 펀치와 걸음 구분: 주먹을 지르면 상체가 쏠려 걸음처럼 읽힌다. 손이 빠른 동안과 직후 0.25초는 걸음을 천천히만 따라간다
+      const pl = this.out && this.out.limbs;
+      const hs = pl ? Math.max(pl.leftHand ? pl.leftHand.speed : 0, pl.rightHand ? pl.rightHand.speed : 0) : 0;
+      if (hs > 2.2) this.punchT = t;
+      const stepTau = this.punchT !== undefined && t - this.punchT < 250 ? 1.2 : 0.18;
+      headF.z = this.headZ = this.headZ === undefined || this.headZ === null ? head.z : this.headZ + (head.z - this.headZ) * Math.min(1, dt / stepTau);
 
       // ---- 팔·다리 ----
       const out = { t, head: headF, headRot, limbs: {}, legsVisible: ok(P.lAnkle) && ok(P.rAnkle) && ok(P.lKnee) && ok(P.rKnee) };
