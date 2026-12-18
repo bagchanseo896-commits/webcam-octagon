@@ -46,7 +46,7 @@
             const hand = (a, b) => (a && a[0] && b && b[0] ? { lm: a[0], world: b[0] } : null);
             return {
               lm, world,
-              hands: { left: hand(r.leftHandLandmarks, r.leftHandWorldLandmarks), right: hand(r.rightHandLandmarks, r.rightHandWorldLandmarks) },
+              hands: { left: hand(r.leftHandLandmarks, r.leftHandWorldLandmarks), right: hand(r.rightHandLandmarks, r.rightHandWorldLandmarks), face: (r.faceLandmarks && r.faceLandmarks[0]) || null },
             };
           },
         };

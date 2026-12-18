@@ -67,6 +67,7 @@
       this.aspect = opts.aspect || 1;
       this.reachGain = opts.reachGain || 2.2; // 가드 거리(reachFree)를 넘어 뻗은 만큼을 키워 상대에게 닿게 한다
       this.screenReach = opts.screenReach === undefined ? 1 : opts.screenReach; // 화면에서 잰 뻗은 거리를 쓰는 정도 (0이면 끔)
+      this.focal = opts.focal || 0.87; // 초점거리 / 화면 너비 (일반 웹캠 시야각 약 60도)
       this.stepGain = opts.stepGain === undefined ? 2.5 : opts.stepGain; // 앞뒤 걸음 확대 배율
       this.maxFwd = opts.maxFwd === undefined ? 0.4 : opts.maxFwd; // 앞으로 갈 수 있는 한계 (상대와의 거리 - 0.3m)
       this.reachFree = 0.22; // 이 거리까지는 실제 그대로 (가드 자세가 상대에게 닿지 않게)
@@ -82,6 +83,8 @@
       this.prev = {};
       this.held = {};
       this.bone2 = {};
+      this.faceD = null; this.faceD0 = null; this.moveOff = 0; this.iris = false; this.distSource = 'body';
+      this.faceCal = { h: 92, v: 185 }; // 눈꼬리 사이, 이마~턱 (mm, 홍채로 보정되기 전 평균값)
       this.handBase = {};
       this.camDist = null;
       this.headHold = null;
@@ -106,6 +109,45 @@
       const next = measured > cur ? cur + (measured - cur) * 0.04 : cur * 0.9997;
       this.bone[id] = Math.min(Math.max(next, typical * 0.8), typical * 1.3);
       return this.bone[id];
+    }
+
+    /**
+     * 얼굴 관절로 카메라까지 거리(m)를 잰다. 사람 홍채 지름은 거의 누구나 11.7mm라는 점을 쓴다 (MediaPipe Iris 방식).
+     * 홍채는 멀리서 몇 픽셀밖에 안 돼 떨리므로, 홍채로는 내 얼굴의 실제 크기(눈꼬리 사이, 이마~턱)를 천천히 배우고
+     * 매 프레임 거리는 훨씬 크게 보이는 얼굴 크기로 잰다. 고개를 돌리면 한쪽 길이만 줄어들므로 둘 중 가까운 값을 쓴다.
+     * @returns {number|null} 얼굴을 쓸 수 없으면 null
+     */
+    faceDistance(face, raw, dt) {
+      if (!face || face.length < 468) return null;
+      const A = this.aspect, d = (i, j) => Math.hypot(face[i].x - face[j].x, (face[i].y - face[j].y) / A);
+      const sh = d(33, 263), sv = d(10, 152);
+      if (!(sh > 0.008) || !(sv > 0.015)) return null;
+      // 가드 자세에서는 손이 늘 얼굴 앞에 있으므로 얼굴 자체는 계속 쓴다. 다만 손목이 얼굴 근처일 때는 홍채 보정(배우기)만 쉰다
+      const nose = raw[0];
+      let clear = true;
+      for (const w of [raw[P.lWrist], raw[P.rWrist]]) {
+        if (w && nose && Math.hypot(w.x - nose.x, (w.y - nose.y) / A) < sv * 0.9) clear = false;
+      }
+      const C = this.faceCal;
+      if (face.length >= 478) {
+        const iris = (d(469, 471) + d(470, 472) + d(474, 476) + d(475, 477)) / 4;
+        if (clear && iris > 0.002) {
+          this.iris = true;
+          // 정면일 때 비율이 가장 크다: 큰 값은 빨리, 작은 값은 아주 천천히 받아들인다
+          const learn = (k, v) => { if (v > 40 && v < 260) C[k] += (v - C[k]) * Math.min(1, dt / (v > C[k] ? 1.5 : 30)); };
+          learn('h', (sh / iris) * 11.7);
+          learn('v', (sv / iris) * 11.7);
+        }
+      }
+      // 거리 = 초점거리 x 실제 크기 / 화면 크기 (화면 너비를 1로 둔 단위)
+      // 얼굴 모양이 말이 안 되게 찌그러졌으면(가려져서 잘못 잡힌 경우) 버린다
+      const shape = (sh / C.h) / (sv / C.v);
+      if (shape < 0.45 || shape > 1.6) return null;
+      const D = Math.min((this.focal * C.h) / 1000 / sh, (this.focal * C.v) / 1000 / sv);
+      // 한 프레임에 거리가 25% 넘게 튀면 잘못 잡힌 것으로 본다 (3번 연속이면 받아들인다)
+      if (this.faceD !== null && Math.abs(D / this.faceD - 1) > 0.25 && (this.faceBad = (this.faceBad || 0) + 1) < 3) return null;
+      this.faceBad = 0;
+      return D;
     }
 
     /**
@@ -162,6 +204,23 @@
         const settling = t - this.t0 < 1500; // 처음 1.5초는 기준 크기를 잡는 시간
         const camDist = this.camDist = 0.75 / this.scale0; // 카메라까지 거리 추정 (m)
         let move = settling ? 0 : camDist * (1 - this.scale0 / this.scale);
+        // 얼굴이 보이면 눈동자(홍채) 크기로 잰 거리로 앞뒤 이동을 구한다. 손이 얼굴을 가리면 몸통 크기로 잰 값으로 잇는다
+        const fd = this.faceDistance(hands && hands.face, raw, dt);
+        if (fd !== null) {
+          this.faceD = this.faceD === null ? fd : this.faceD + (fd - this.faceD) * Math.min(1, dt / 0.15);
+          if (this.faceD0 === null) this.faceD0 = this.faceD;
+          const mf = this.faceD0 - this.faceD;
+          this.faceD0 += (this.faceD - this.faceD0) * Math.min(1, dt / (settling ? 0.4 : 60));
+          if (!settling) {
+            this.moveOff += (mf - move - this.moveOff) * Math.min(1, dt / 0.5);
+            move = mf;
+          }
+          this.camDist = this.faceD;
+          this.distSource = this.iris ? 'iris' : 'face';
+        } else {
+          move += this.moveOff;
+          this.distSource = 'body';
+        }
         move = Math.sign(move) * Math.max(0, Math.abs(move) - 0.03); // 3cm 이하의 흔들림은 무시
         // 실제 걸음 확대: 앞뒤로 움직인 거리를 stepGain배로 키운다. 상대 바로 앞(maxFwd)에서 멈춘다
         head.z = -Math.max(-1.5, Math.min(this.maxFwd, move * this.stepGain));
@@ -244,7 +303,9 @@
             if (hb[key] === undefined) hb[key] = size;
             if (reachS < 0.12) hb[key] += (size - hb[key]) * Math.min(1, dt / 1.2); // 가드 때의 손 크기를 기준으로 삼는다
             const f3 = Math.min(0.75, Math.max(0, (this.camDist || 1.8) * (1 - hb[key] / Math.max(size, 1e-4))));
-            if (f3 > reachS) reachS += (f3 - reachS) * 0.7 * Math.max(w1, w2);
+            // 손이 가드 때보다 확실히 커졌으면(12%~30%) 웹캠 깊이가 뭐라 하든 앞으로 뻗은 것으로 본다
+            const grow = size / Math.max(hb[key], 1e-4), gk = Math.min(Math.max((grow - 1.12) / 0.18, 0), 1);
+            if (f3 > reachS) reachS += (f3 - reachS) * 0.85 * Math.max(w1, w2, gk);
           }
           // 깊이 값으로 구한 것과 화면에서 잰 것 중 더 많이 뻗은 쪽을 따른다
           if (elbowS > pa.z - bz) bz = pa.z - elbowS;

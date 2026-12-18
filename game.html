@@ -64,6 +64,7 @@
   <span id="pTrack" class="pill">몸 인식</span><span id="pLegs" class="pill">다리</span>
   <span id="pMode" class="pill">추적</span><span id="pGuard" class="pill">가드</span><span id="pDuck" class="pill">숙이기</span><span id="pSlip" class="pill">피하기</span>
   <span id="pReach" class="pill" title="어깨에서 앞으로 뻗은 거리 (왼손 / 오른손)">뻗은 거리 - / -</span>
+  <span id="pCam" class="pill">카메라까지 -</span>
 </div>
 <div id="pip" class="hud"><canvas id="pipc" width="480" height="360"></canvas></div>
 
@@ -145,9 +146,10 @@
       document.body.appendChild(el);
       setTimeout(() => el.remove(), 800);
     },
-    reach: (l, r) => {
+    reach: (l, r, d, src) => {
       const cm = (v) => (v === undefined || v === null ? '-' : Math.round(v * 100));
       $('pReach').textContent = `뻗은 거리 왼 ${cm(l)} / 오 ${cm(r)}cm`;
+      $('pCam').textContent = d ? `카메라까지 ${d.toFixed(2)}m (${src === 'iris' ? '눈동자' : src === 'face' ? '얼굴' : '몸통'} 기준)` : '카메라까지 -';
       pill('pReach', Math.max(l || 0, r || 0) > 0.4);
     },
     states: (s) => {
