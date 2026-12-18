@@ -278,7 +278,7 @@
       this.resize();
     }
     setAssist(a) {
-      this.mapper.assist = a;
+      // 끌어당김·밀어주기만 조절한다. 떨림 방지(부드러움)는 고정값으로 둔다
       this.combat.assist = a;
     }
     setOppDist(d) {

@@ -68,9 +68,9 @@
 <div id="pip" class="hud"><canvas id="pipc" width="480" height="360"></canvas></div>
 
 <div id="panel" class="hud">
-  <label>보정 강도 <b id="vAssist">50%</b></label>
-  <input id="assist" type="range" min="0" max="100" step="5" value="50" />
-  <div style="color:var(--dim);font-size:12px">0%는 내 움직임 그대로, 높일수록 주먹이 상대 쪽으로 살짝 끌려가요.</div>
+  <label>타격 끌어당김 <b id="vAssist">0%</b></label>
+  <input id="assist" type="range" min="0" max="100" step="5" value="0" />
+  <div style="color:var(--dim);font-size:12px">기본은 꺼짐(0%): 내 움직임 그대로 판정해요. 올리면 인식된 타격을 상대 쪽으로 끌어 줍니다.</div>
   <label>상대와의 거리 <b id="vDist">0.70m</b></label>
   <input id="dist" type="range" min="0.5" max="1.1" step="0.05" value="0.7" />
   <label>인식 민감도 <b id="vSens">1.0</b></label>
@@ -164,6 +164,7 @@
   window.game = game;
   addEventListener('resize', () => game.resize());
   $('assist').oninput = (e) => { game.setAssist(e.target.value / 100); $('vAssist').textContent = e.target.value + '%'; };
+  game.setAssist(0);
   $('dist').oninput = (e) => { game.setOppDist(+e.target.value); $('vDist').textContent = (+e.target.value).toFixed(2) + 'm'; };
   $('sens').oninput = (e) => { game.setSensitivity(+e.target.value); $('vSens').textContent = (+e.target.value).toFixed(1); };
   $('stance').onchange = (e) => game.setStance(e.target.value);
