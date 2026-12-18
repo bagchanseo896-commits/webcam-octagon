@@ -85,6 +85,7 @@
       this.bone2 = {};
       this.faceD = null; this.faceD0 = null; this.moveOff = 0; this.iris = false; this.distSource = 'body';
       this.faceCal = { h: 92, v: 185 }; // 눈꼬리 사이, 이마~턱 (mm, 홍채로 보정되기 전 평균값)
+      this.sideBase = null; this.sideShift = 0; this.sideHip = null; this.lastMove = undefined;
       this.handBase = {};
       this.camDist = null;
       this.headHold = null;
@@ -221,6 +222,10 @@
           move += this.moveOff;
           this.distSource = 'body';
         }
+        // 숙이는 동안에는 얼굴·몸통 크기가 달라 보여 거리가 바뀐 것처럼 읽힌다: 8cm 넘게 숙였으면 숙이기 직전 값을 유지한다
+        const duckNow = this.base ? -(ny - this.base.y) / this.scale : 0;
+        if (duckNow < -0.08 && this.lastMove !== undefined) move = this.lastMove;
+        else this.lastMove = move;
         move = Math.sign(move) * Math.max(0, Math.abs(move) - 0.03); // 3cm 이하의 흔들림은 무시
         // 실제 걸음 확대: 앞뒤로 움직인 거리를 stepGain배로 키운다. 상대 바로 앞(maxFwd)에서 멈춘다
         head.z = -Math.max(-1.5, Math.min(this.maxFwd, move * this.stepGain));
@@ -228,6 +233,15 @@
         if (!this.base) this.base = { x: nx, y: ny };
         head.x = -(nx - this.base.x) / this.scale; // 화면 오른쪽 = 내 왼쪽
         head.y = -(ny - this.base.y) / this.scale;
+        // 사이드 스텝 확대: 골반(안 보이면 어깨) 중심이 옆으로 움직인 만큼을 걸음 배율로 키운다. 머리만 기울이는 피하기는 그대로 1배
+        const hipOk = ok(P.lHip) && ok(P.rHip);
+        const cx = hipOk ? (raw[P.lHip].x + raw[P.rHip].x) / 2 : (raw[P.lShoulder].x + raw[P.rShoulder].x) / 2;
+        if (this.sideBase === null || this.sideHip !== hipOk) { this.sideBase = cx + (this.sideShift || 0) * this.scale; this.sideHip = hipOk; }
+        let side = -(cx - this.sideBase) / this.scale;
+        this.sideShift = side;
+        this.sideBase += (cx - this.sideBase) * Math.min(1, dt / 60);
+        side = Math.sign(side) * Math.max(0, Math.abs(side) - 0.03);
+        head.x += Math.max(-1, Math.min(1, side * (this.stepGain - 1)));
         // 평소 위치는 천천히 따라간다. 크게 움직인 동안(피하는 중)에는 거의 멈춘다
         const moved = Math.hypot(head.x, head.y);
         const follow = Math.min(1, dt / (moved > 0.08 ? 8 : 1.5));
