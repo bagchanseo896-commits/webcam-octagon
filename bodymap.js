@@ -66,6 +66,7 @@
       this.assist = opts.assist === undefined ? 0.5 : opts.assist; // 보정 강도 0(날것) ~ 1(강하게)
       this.aspect = opts.aspect || 1;
       this.reachGain = opts.reachGain || 2.2; // 가드 거리(reachFree)를 넘어 뻗은 만큼을 키워 상대에게 닿게 한다
+      this.screenReach = opts.screenReach === undefined ? 1 : opts.screenReach; // 화면에서 잰 뻗은 거리를 쓰는 정도 (0이면 끔)
       this.reachFree = 0.22; // 이 거리까지는 실제 그대로 (가드 자세가 상대에게 닿지 않게)
       this.spread = opts.spread || 1.5; // 손을 좌우로 벌려 시야를 덜 가리게 한다
       this.handScale = opts.handScale || 1.25; // 손을 조금 크게 그려 잘 보이게 한다
@@ -78,6 +79,9 @@
       this.filters = {};
       this.prev = {};
       this.held = {};
+      this.bone2 = {};
+      this.handBase = {};
+      this.camDist = null;
       this.headHold = null;
       this.base = null;
       this.scale = null;
@@ -154,7 +158,7 @@
           this.t0 = t;
         }
         const settling = t - this.t0 < 1500; // 처음 1.5초는 기준 크기를 잡는 시간
-        const camDist = 0.75 / this.scale0; // 카메라까지 거리 추정 (m)
+        const camDist = this.camDist = 0.75 / this.scale0; // 카메라까지 거리 추정 (m)
         let move = settling ? 0 : camDist * (1 - this.scale0 / this.scale);
         move = Math.sign(move) * Math.max(0, Math.abs(move) - 0.03); // 3cm 이하의 흔들림은 무시
         head.z = -Math.max(-0.6, Math.min(0.6, move));
@@ -203,8 +207,47 @@
           const k = Math.min(Math.max((fore - 0.04) / 0.22, 0), 1);
           return lerp(dzRaw, sign * zmag, depthBlend * k * k * (3 - 2 * k));
         };
-        const bz = pa.z + lift(pa, pb, l1);
-        const cz = bz + lift(pb, pc, l2);
+        let bz = pa.z + lift(pa, pb, l1);
+        let cz = bz + lift(pb, pc, l2);
+        let reach = Math.max(0, pa.z - cz);
+        if (L.arm && this.scale && this.screenReach > 0) {
+          // ---- 뻗은 거리를 화면에서 직접 잰다 ----
+          // 웹캠의 깊이 값은 믿기 어렵다. 대신 화면에 보이는 팔 길이는 정확하다:
+          // 팔이 카메라 쪽을 향할수록 화면에서는 짧아 보이므로, 줄어든 만큼이 앞으로 뻗은 거리다.
+          const sc = this.scale, A = this.aspect;
+          const q = (i) => ({ x: raw[i].x / sc, y: raw[i].y / A / sc });
+          const qa = q(L.a), qb = q(L.b), qc = q(L.c);
+          const l1s = Math.hypot(qb.x - qa.x, qb.y - qa.y), l2s = Math.hypot(qc.x - qb.x, qc.y - qb.y);
+          // 뼈 길이는 3D 자세에서 배운 값을 쓴다 (화면 길이의 최댓값을 쓰면 떨림 때문에 점점 부풀어 가드도 뻗은 것으로 보인다)
+          const B = { l1: l1, l2: l2 };
+          const fw = (l, Lb) => {
+            const r = Math.min(l / Lb, 1);
+            const k = Math.min(Math.max((1 - r - 0.1) / 0.2, 0), 1); // 조금 짧아 보이는 정도는 떨림으로 본다
+            return Lb * Math.sqrt(1 - r * r) * k * k * (3 - 2 * k);
+          };
+          // 방향(앞인지)은 웹캠 깊이의 부호를 믿고, 얼마나 뻗었는지는 화면에서 잰 값을 믿는다.
+          // 깊이가 '조금이라도 앞'이라고 할 때만 화면 값을 쓴다 (가드나 팔을 뒤로 당긴 자세가 앞으로 튀어나가지 않게)
+          const wgt = (dz) => { const k = Math.min(Math.max((-dz - 0.02) / 0.05, 0), 1) * this.screenReach; return k * k * (3 - 2 * k); };
+          const w1 = wgt(pb.z - pa.z), w2 = wgt(pc.z - pb.z);
+          const e0 = pa.z - bz, f0 = bz - cz; // 깊이 값으로 구한 위팔·아래팔의 앞쪽 성분
+          const elbowS = e0 + Math.max(0, fw(l1s, B.l1) - e0) * w1;
+          let reachS = elbowS + f0 + Math.max(0, fw(l2s, B.l2) - f0) * w2;
+          // 손이 카메라에 가까워지면 화면에서 커진다: 손 크기로도 잰다 (손가락 추적이 켜져 있을 때)
+          const hd = hands && hands[L.side];
+          if (hd && hd.lm && hd.lm.length >= 18) {
+            const h = hd.lm, hl = (i, j) => Math.hypot(h[i].x - h[j].x, (h[i].y - h[j].y) / A) / sc;
+            const size = Math.max(hl(0, 9), hl(5, 17) * 1.15);
+            const hb = this.handBase;
+            if (hb[key] === undefined) hb[key] = size;
+            if (reachS < 0.12) hb[key] += (size - hb[key]) * Math.min(1, dt / 1.2); // 가드 때의 손 크기를 기준으로 삼는다
+            const f3 = Math.min(0.75, Math.max(0, (this.camDist || 1.8) * (1 - hb[key] / Math.max(size, 1e-4))));
+            if (f3 > reachS) reachS += (f3 - reachS) * 0.7 * Math.max(w1, w2);
+          }
+          // 깊이 값으로 구한 것과 화면에서 잰 것 중 더 많이 뻗은 쪽을 따른다
+          if (elbowS > pa.z - bz) bz = pa.z - elbowS;
+          if (reachS > pa.z - cz) cz = pa.z - reachS;
+          reach = Math.max(0, pa.z - cz);
+        }
         const origin = L.arm ? sMid : hMid;
         // 앞으로 뻗은 거리는 자기 어깨(골반)에서 잰다: 어깨가 앞에 있는 만큼은 그대로, 팔을 뻗은 만큼만 키운다
         const aOff = pa.z - origin.z;
@@ -235,7 +278,7 @@
         const phys = L.arm
           ? { x: (end.x - headF.x) / lastSpread, y: end.y - headF.y + 0.17 * sizeK, z: zz }
           : { x: end.x - headF.x * 0.3, y: end.y + 0.72 * sizeK, z: zz };
-        const limb = { pos: end, mid, root: rootPos, vel, speed: Math.hypot(vel.x, vel.y, vel.z), visible, side: L.side, arm: L.arm, phys };
+        const limb = { pos: end, mid, root: rootPos, vel, speed: Math.hypot(vel.x, vel.y, vel.z), visible, side: L.side, arm: L.arm, phys, reach };
         if (L.arm) this.mapHand(key, limb, hands && hands[L.side], t, dt);
         out.limbs[key] = limb;
         if (visible) this.held[key] = { t, limb };

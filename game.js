@@ -320,6 +320,7 @@
       this.ui.states(r.state);
       const o = this.mapper.update(lm, world, t, hands);
       if (!o) return;
+      if (this.ui.reach) this.ui.reach(o.limbs.leftHand && o.limbs.leftHand.reach, o.limbs.rightHand && o.limbs.rightHand.reach);
       this.combat.addJoints(o.limbs);
       if (this.koT < 0) {
         this.combat.applyAssist(o.limbs, t);

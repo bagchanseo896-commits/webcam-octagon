@@ -17,6 +17,7 @@ const pct = (arr, p) => {
 const ORIGIN = { Hand: [11, 12], Foot: [23, 24] };
 const END = { leftHand: 15, rightHand: 16, leftFoot: 27, rightFoot: 28 };
 
+const ZC = process.env.ZC === undefined ? 1 : +process.env.ZC; // 팔 깊이 압축 비율 (1 = 그대로)
 function measure(count, seed0, assist) {
   const KINDS = [...STRIKES, ...STRIKES, ...DEFENSE, ...NEGATIVES];
   const res = { errIdle: [], errStrike: [], errFoot: [], reach: [], lag: [], hit: {}, falseHit: {}, zone: {} };
@@ -24,7 +25,7 @@ function measure(count, seed0, assist) {
     const kind = KINDS[i % KINDS.length];
     const c = makeCase(seed0 + i, kind);
     const det = new MoveDetector({ stance: c.stance, aspect: c.aspect });
-    const map = new BodyMapper({ aspect: c.aspect, assist });
+    const map = new BodyMapper({ aspect: c.aspect, assist, screenReach: process.env.SR === undefined ? undefined : +process.env.SR });
     const com = new Combat({ assist });
     const isStrike = !!c.expect, kick = kind.endsWith('kick');
     const key = c.side + (kick ? 'Foot' : 'Hand');
@@ -32,6 +33,13 @@ function measure(count, seed0, assist) {
     let truePeak = { z: 9, t: 0 }, mapPeak = { z: 9, t: 0 };
     const t0 = c.frames[0].t;
     for (const f of c.frames) {
+      if (ZC < 1) { // 실제 웹캠처럼 팔의 깊이가 눌려서(덜 나와서) 들어오는 상황을 흉내 낸다
+        f.world = f.world.slice();
+        for (const [sh, el, wr] of [[11, 13, 15], [12, 14, 16]]) {
+          const z0 = f.world[sh].z;
+          for (const i of [el, wr]) f.world[i] = Object.assign({}, f.world[i], { z: z0 + (f.world[i].z - z0) * ZC });
+        }
+      }
       const r = det.update(f.lm, f.world, f.t);
       for (const e of r.events) com.noteStrike(e);
       const o = map.update(f.lm, f.world, f.t);
