@@ -45,8 +45,8 @@
         { name: 'leg', label: '다리', x: o.x - 0.11, y: -1.02, z, r: 0.13, mult: 0.6 },
         { name: 'leg', label: '다리', x: o.x + 0.11, y: -1.02, z, r: 0.13, mult: 0.6 },
         // 무릎 아래 (로우킥·카프킥이 들어가는 높이)
-        { name: 'leg', label: '다리', x: o.x - 0.12, y: -1.3, z, r: 0.14, mult: 0.6 },
-        { name: 'leg', label: '다리', x: o.x + 0.12, y: -1.3, z, r: 0.14, mult: 0.6 },
+        { name: 'leg', label: '다리', x: o.x - 0.12, y: -1.34, z, r: 0.17, mult: 0.6 },
+        { name: 'leg', label: '다리', x: o.x + 0.12, y: -1.34, z, r: 0.17, mult: 0.6 },
       ];
     }
 
