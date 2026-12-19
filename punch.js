@@ -32,7 +32,7 @@
         reach: num('PT_REACH', 0.45),  // 최소 뻗은 비율 (이것의 0.6배)
         out: num('PT_OUT', 0.31),       // 평소보다 이만큼 더 뻗어야 한다
         back: 0.3,                     // 뻗었던 거리의 30% 이상 거두면 재장전
-        gateW: num('PT_GW', 0.42), gateU: num('PT_GU', 0.31), cooldown: 170, other: 160, body: 0.25, rise: num('PT_RISE', 8.6), limbVis: 0.12, edge: 0.1, steady: 3,
+        latch: num('PT_LATCH', 100), mildR: num('PT_MR', 0), mildO: num('PT_MO', 5), gateW: num('PT_GW', 0.42), gateU: num('PT_GU', 0.31), cooldown: 170, other: 160, body: 0.25, rise: num('PT_RISE', 8.6), bothUp: num('PT_BU', 0.3), limbVis: 0.12, edge: 0.1, steady: 3,
       }, opts);
       this.reset();
     }
@@ -89,17 +89,26 @@
           const sp2 = (Math.hypot(sx - h0.x, sy - h0.y) / dt0) * 1000 / sw;
           const vy2 = ((sy - h0.y) / dt0) * 1000 / sw;
           const swing = sp2 > w.swing && vy2 < sp2 * 0.6 && b > u.reach + 0.01;
-          const fast = u.vz > w.speed || (u.vopen > w.open && u.vz > w.speed * 0.35) || swing || u.vr > w.extend;
+          // 느긋하게 뻗는 주먹: 어느 한 단서도 크지 않지만 팔꿈치가 펴지면서 뻗은 비율이 같이 늘어난다
+          const mild = w.mildR > 0 && u.vr > w.mildR && u.vopen > w.mildO;
+          const fast = u.vz > w.speed || (u.vopen > w.open && u.vz > w.speed * 0.35) || swing || u.vr > w.extend || mild;
           u.sig = { vz: u.vz, vo: u.vopen, vr: u.vr, sp2, vy2, b, base: u.base, armed: u.armed };
-          const rising = w.rise > 0 && vy2 < -w.rise && u.vz > (w.riseVz === undefined ? 0.2 : w.riseVz) && b > (w.riseNeed ? this.need(u) : 0.38); // 올려치기
+          if (fast) u.fastT = t;
+          const fastL = fast || (w.latch > 0 && t - (u.fastT || -1e9) <= w.latch); // 빠른 순간과 팔이 다 뻗은 순간이 한두 프레임 어긋나도 잡는다
+          u.vy2 = vy2;
+          // 두 손이 같이 올라가는 것은 가드를 올리는 동작이다 (올려치기는 한 손만 올라간다)
+          const oh = this.hands[side === 'left' ? 'right' : 'left'];
+          const bothUp = w.bothUp > 0 && oh.vy2 !== undefined && oh.vy2 < -w.rise * w.bothUp && oh.steady > 0;
+          const rising = w.rise > 0 && !bothUp && vy2 < -w.rise && u.vz > (w.riseVz === undefined ? 0.2 : w.riseVz) && b > (w.riseNeed ? this.need(u) : 0.38); // 올려치기
           const glitch = Math.abs(u.vz) > 14 || sp2 > 40 || Math.abs(u.vr) > 14; // 추적이 튄 프레임
           if (u.steady < w.steady || glitch) u.armed = u.armed && !glitch;
           const o = this.hands[side === 'left' ? 'right' : 'left'];
           const otherJust = t - o.last < w.other && !(u.vr > Math.max(w.extend * 1.6, o.vr0 * 1.5));
           // 팔이 앞(카메라 쪽)을 향해 있어야 주먹이다: 가드를 올리거나 손을 내리는 동작은 팔이 위아래로 서 있다
           const fwdOk = (h.z - m.z) / armLen > w.gateW && (h.z - g.z) / (dist3(h, g) || 0.28) > w.gateU;
+          if (u.sig) { u.sig.gw = (h.z - m.z) / armLen; u.sig.gu = (h.z - g.z) / (dist3(h, g) || 0.28); u.sig.need = this.need(u); u.sig.fast = fast; u.sig.other = otherJust; u.sig.glitch = glitch; u.sig.steady = u.steady; }
           if (u.armed && !u.pending && !otherJust && fwdOk && u.steady >= w.steady && !glitch &&
-              ((fast && b > this.need(u)) || rising) && t - u.last > w.cooldown) {
+              ((fastL && b > this.need(u)) || rising) && t - u.last > w.cooldown) {
             u.armed = false; u.last = t; u.top = b; u.vr0 = u.vr;
             u.pending = { t, x0: h0.x, y0: h0.y, wy0: h0.wy, wz0: h0.wz, t0: h0.t, peakV: u.vz, lowest: sy, highest: sy, rising: rising && !(fast && b > this.need(u)) };
             u.why = (u.vz > w.speed ? 'z' : '') + (u.vopen > w.open && u.vz > w.speed * 0.35 ? 'o' : '') + (swing ? 's' : '') + (u.vr > w.extend ? 'r' : '') + (rising ? 'u' : '');

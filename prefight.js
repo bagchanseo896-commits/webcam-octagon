@@ -862,17 +862,18 @@
       c.ext = ext && !fast ? c.ext + dt : 0;
       for (const h of hits) c.streak.push(t);
       c.streak = c.streak.filter((x) => t - x < 1600);
+      if (g.oppGuard && g.oppGuard.mode === 'mid') c.tip = null;
       if (t < c.say) return;
       let line = null;
       if (c.streak.length >= 3) { line = ['좋아, 그거야!', '계속 몰아붙여!', '좋아, 연타!'][Math.floor(t / 1000) % 3]; c.streak.length = 0; }
-      else if (c.low > 1.6) line = '손 올려! 턱 막아!';
-      else if (c.ext > 1.2) line = '손 빨리 거둬!';
+      else if (g.oppGuard && g.oppGuard.mode === 'high' && g.oppGuard.h > 0.7 && c.tip !== 'high') { line = ['얼굴 막았다, 몸통 쳐!', '가드 올렸어, 보디!'][Math.floor(t / 1000) % 2]; c.tip = 'high'; }
+      else if (g.oppGuard && g.oppGuard.mode === 'low' && g.oppGuard.l > 0.7 && c.tip !== 'low') { line = ['손 내렸다, 얼굴!', '얼굴 비었어, 쳐!'][Math.floor(t / 1000) % 2]; c.tip = 'low'; }
       else if (t - c.idle > 7000) line = ['잽 던져! 거리 재!', '먼저 쳐! 잽!', '움직여, 머리 흔들고!'][Math.floor(t / 1000) % 3];
       if (!line) return;
       this.speak(line, 'coach');
       this.caption(undefined, '코치: ' + line);
       clearTimeout(this.csT); this.csT = setTimeout(() => this.caption(undefined, ''), 1800);
-      c.say = t + 5500; c.idle = t; c.low = 0; c.ext = 0;
+      c.say = t + 3500; c.idle = t; c.low = 0; c.ext = 0;
     }
 
     // KO: 심판이 뛰어들어 경기를 멈추고, 종이 울리고, 아나운서가 승자를 부른다
@@ -917,9 +918,11 @@
           return;
         }
       }
-      const want = { x: 1.9 + Math.sin(tt * 0.21) * 0.4, z: -1.4 + Math.sin(tt * 0.17) * 0.6 };
-      r.position.x += (want.x - r.position.x) * Math.min(1, dt * 0.8);
-      r.position.z += (want.z - r.position.z) * Math.min(1, dt * 0.8);
+      // 심판은 두 선수 옆 2.4m쯤, 상대 쪽으로 조금 물러난 자리를 지킨다 (내가 움직여도 화면 앞을 막지 않는다)
+      const cx = (g.camLocal.x + g.opp.position.x) * 0.5, cz = (g.camLocal.z + g.opp.position.z) * 0.5;
+      const want = { x: cx + 2.4 + Math.sin(tt * 0.21) * 0.3, z: cz - 0.9 + Math.sin(tt * 0.17) * 0.4 };
+      r.position.x += (want.x - r.position.x) * Math.min(1, dt * 1.6);
+      r.position.z += (want.z - r.position.z) * Math.min(1, dt * 1.6);
       r.position.y = Math.sin(tt * 1.8) * 0.006;
       const mid = { x: (g.opp.position.x) * 0.5, z: g.opp.position.z * 0.5 };
       r.rotation.y = Math.atan2(mid.x - r.position.x, mid.z - r.position.z);

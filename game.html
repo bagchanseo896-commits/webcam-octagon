@@ -20,6 +20,9 @@
   #ko.show { display:flex; animation: koFade 7.5s ease-out forwards; }
   @keyframes koFade { 0% { transform:scale(1.25); opacity:0; } 6% { transform:scale(1); opacity:1; } 30% { transform:scale(1); opacity:1; } 42% { transform:translateY(-22vh) scale(0.38); opacity:0.95; } 100% { transform:translateY(-22vh) scale(0.38); opacity:0.9; } }
   .float { position:fixed; font-weight:900; font-size:30px; color:#fff1a8; text-shadow:0 2px 0 #000; pointer-events:none; transform:translate(-50%,-50%); animation:rise .8s ease-out forwards; white-space:nowrap; }
+  .float.blocked { font-size:20px; color:#b9c4d6; }
+  .float.clean { color:#ffd23a; font-size:38px; }
+  .float em { display:block; font-style:normal; font-size:17px; color:#ffd23a; letter-spacing:1px; }
   .float small { display:block; font-size:14px; color:#fff; text-align:center; }
   @keyframes rise { from { opacity:1; margin-top:0; } to { opacity:0; margin-top:-70px; } }
   #pip { left:14px; bottom:14px; width:240px; border-radius:10px; overflow:hidden; border:1px solid var(--line); background:#000; }
@@ -78,8 +81,8 @@
   <label>타격 끌어당김 <b id="vAssist">0%</b></label>
   <input id="assist" type="range" min="0" max="100" step="5" value="0" />
   <div style="color:var(--dim);font-size:12px">기본은 꺼짐(0%): 내 움직임 그대로 판정해요. 올리면 인식된 타격을 상대 쪽으로 끌어 줍니다.</div>
-  <label>상대와의 거리 <b id="vDist">0.70m</b></label>
-  <input id="dist" type="range" min="0.5" max="1.6" step="0.05" value="0.7" />
+  <label>상대와의 거리 <b id="vDist">0.75m</b></label>
+  <input id="dist" type="range" min="0.7" max="1.3" step="0.05" value="0.75" />
   <label>이동 방식</label>
   <select id="moveMode"><option value="mix">섞기: 연타로 압박 전진 + 고개 기울여 돌기 + 크게 걸으면 이동</option><option value="step">실제 걸음 확대 (예전 방식)</option></select>
   <label>걸음 확대 <b id="vStep">2.5배</b></label>
@@ -155,10 +158,19 @@
       const el = document.createElement('div');
       el.className = 'float';
       el.style.left = h.screen.x * 100 + '%';
-      el.style.top = h.screen.y * 100 + '%';
-      el.innerHTML = `-${h.damage}<small>${h.zone}${h.type ? ' · ' + h.type : ''}</small>`;
+      el.style.top = 'calc(' + h.screen.y * 100 + '% - 13vh)'; // 맞은 자리를 가리지 않게 그 위에 띄운다
+      if (h.clean) el.classList.add('clean');
+      el.innerHTML = `${h.clean ? '<em>클린 히트!</em>' : ''}-${h.damage}<small>${h.zone}${h.type ? ' · ' + h.type : ''}</small>`;
       document.body.appendChild(el);
       setTimeout(() => el.remove(), 800);
+    },
+    blocked: (sc) => {
+      const el = document.createElement('div');
+      el.className = 'float blocked';
+      el.style.left = sc.x * 100 + '%'; el.style.top = 'calc(' + sc.y * 100 + '% - 11vh)';
+      el.textContent = '막힘';
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 700);
     },
     reach: (l, r, d, src) => {
       const cm = (v) => (v === undefined || v === null ? '-' : Math.round(v * 100));
@@ -362,7 +374,48 @@
     }
   }
 
+  // ---- 재생: 저장한 동작 기록(ufc-play.json)을 웹캠 대신 넣는다. 주소 끝에 #replay=<파일 주소> (개발·확인용) ----
+  const replay = { frames: null, i: 0, t0: 0, v: 0 };
+  function replayFeed(f, t) {
+    const lm = f.lm.map((p) => ({ x: p[0], y: p[1], z: 0, visibility: p[2] }));
+    const world = f.w.map((p, i) => ({ x: p[0], y: p[1], z: p[2], visibility: f.lm[i][2] }));
+    const hand = (h) => (h ? { lm: h.map((p) => ({ x: p[0], y: p[1], z: 0 })) } : null);
+    game.onPose(lm, world, t, { left: hand(f.hl), right: hand(f.hr) });
+    pctx.fillStyle = '#10131a'; pctx.fillRect(0, 0, pip.width, pip.height);
+    pctx.save(); pctx.translate(pip.width, 0); pctx.scale(-1, 1); drawSkeleton(pctx, pip.width, pip.height, { lm }); pctx.restore();
+  }
+  async function startReplay(url) {
+    const d = await (await fetch(url)).json();
+    replay.frames = d.frames; replay.i = 0;
+    game.setAspect(d.aspect || 16 / 9);
+    pip.width = 480; pip.height = Math.round(480 / (d.aspect || 16 / 9));
+    if (d.stance) { $('stance').value = d.stance; $('stance').onchange && $('stance').onchange({ target: $('stance') }); }
+    $('msg').classList.add('hide');
+    replay.t0 = performance.now();
+    mode = 'replay';
+  }
+  function replayStep(now) {
+    const F = replay.frames;
+    while (replay.i < F.length && F[replay.i].t <= now - replay.t0) { const f = F[replay.i++]; replayFeed(f, replay.t0 + f.t); countFps(now); }
+  }
+  // 가짜 시계로 원하는 시각까지 한 번에 돌린다 (화면을 한 장씩 찍어 볼 때)
+  window.replaySeek = (toMs, stepMs) => {
+    const F = replay.frames, B = 1e6; if (!F) return -1;
+    mode = 'manual';
+    for (; replay.v <= toMs; replay.v += stepMs || 1000 / 60) {
+      game.vclock = B + replay.v;
+      while (replay.i < F.length && F[replay.i].t <= replay.v) { const f = F[replay.i++]; replayFeed(f, B + f.t); }
+      game.noDraw = replay.v + (stepMs || 1000 / 60) <= toMs; // 마지막 한 장만 그린다
+      game.frame(B + replay.v);
+    }
+    game.noDraw = false;
+    return replay.i;
+  };
+  { const m = /^#replay=(.+)$/.exec(location.hash); if (m) startReplay(decodeURIComponent(m[1])).catch((e) => console.error(e)); }
+
   function loop(now) {
+    if (mode === 'manual') { requestAnimationFrame(loop); return; }
+    if (mode === 'replay') replayStep(now);
     if (mode === 'cam') camStep(now);
     else if (mode === 'demo') demoStep(now);
     game.frame(now);
