@@ -147,6 +147,8 @@
         const pu = new T.Mesh(new T.SphereGeometry(0.003, 12, 8), pupil);
         pu.position.z = e.r - 0.0012;
         eye.add(ir, pu);
+        eye.userData.baseX = eye.rotation.x;
+        (this.oppEyes || (this.oppEyes = [])).push(eye);
         this.oppHead.add(eye);
       }
       this.rig = { head: { x: 0, y: 0, vx: 0, vy: 0 }, body: { x: 0, y: 0, vx: 0, vy: 0 }, flash: { head: 0, body: 0 } };
@@ -620,7 +622,17 @@
         opp.position.x = sway;
         opp.position.y = bob;
       }
-      this.oppUpper.rotation.set(-rig.body.y * 0.25, 0, -rig.body.x * 0.22);
+      // 숨쉬기: 가슴이 부풀었다 꺼지고 어깨가 살짝 오르내린다 (맞은 직후에는 숨이 가빠진다)
+      this.breath = (this.breath || 0) + dt * (1.5 + Math.min(2.5, (Math.abs(rig.body.vx) + Math.abs(rig.body.vy)) * 2));
+      const br = Math.sin(this.breath);
+      this.oppUpper.scale.set(1 + 0.006 * br, 1 + 0.004 * br, 1 + 0.022 * br);
+      this.oppUpper.rotation.set(-rig.body.y * 0.25 - 0.006 * br, 0, -rig.body.x * 0.22);
+      // 눈은 내 얼굴(카메라)을 따라온다
+      if (this.oppEyes) {
+        const ex = Math.max(-0.35, Math.min(0.35, Math.atan2(cam.position.x - opp.position.x, Math.max(0.3, cam.position.z - opp.position.z)) - this.oppHead.rotation.y));
+        const ey = Math.max(-0.25, Math.min(0.25, Math.atan2(cam.position.y - 1.6, Math.max(0.3, cam.position.z - opp.position.z))));
+        for (const e of this.oppEyes) { e.rotation.y += (ex - e.rotation.y) * Math.min(1, dt * 10); e.rotation.x += (e.userData.baseX - ey - e.rotation.x) * Math.min(1, dt * 10); }
+      }
       this.oppHead.rotation.set(-rig.head.y * 0.6, rig.head.x * 0.7, -rig.head.x * 0.45);
       this.oppHead.position.x = rig.head.x * 0.08;
       this.combat.offset = { x: this.koT >= 0 ? 0 : sway, y: this.koT >= 0 ? 0 : bob, z: 0 };
