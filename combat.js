@@ -4,6 +4,8 @@
 (function (root) {
   'use strict';
 
+  // 인식된 훅·어퍼컷·오버핸드는 앞뒤 거리를 이만큼 더 너그럽게 본다 (웹캠은 옆으로 휘두르는 주먹의 깊이를 특히 얕게 잰다)
+  const HOOKTOL = typeof process !== 'undefined' && process.env && process.env.HT !== undefined ? +process.env.HT : 0.12;
   const DEEPXY = !(typeof process !== 'undefined' && process.env && process.env.DXY === '0');
   const JOINT_REACH = 0.16; // 관절 중심에서 팔꿈치·무릎 끝까지 (m)
   const LIMB_R = { arm: 0.065, leg: 0.09 }; // 글러브·발 크기 (반지름, m)
@@ -209,8 +211,9 @@
           sp = Math.min(sp, 9);
           const first0 = tr[0];
           if (sp >= this.minSpeed && Math.hypot(cur.x - first0.x, cur.y - first0.y, cur.z - first0.z) >= this.minTravel) {
+            const tolS = this.zTol + (/hook|uppercut|overhand/.test(rs.type) ? HOOKTOL : 0);
             for (const p of tr) for (const z of zones) {
-              const d = Math.hypot(p.x - z.x, p.y - z.y, p.z >= z.z ? Math.max(0, p.z - z.z - this.zTol) : Math.max(0, z.z - p.z - 0.9)) - z.r - lr0;
+              const d = Math.hypot(p.x - z.x, p.y - z.y, p.z >= z.z ? Math.max(0, p.z - z.z - tolS) : Math.max(0, z.z - p.z - 0.9)) - z.r - lr0;
               if (d < bd) { bd = d; best = z; bp = p; }
             }
             if (best && bd < 0) {

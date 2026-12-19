@@ -727,6 +727,34 @@
     }
 
     // 경기 중 심판은 케이지 가장자리에서 둘을 지켜본다
+    // 경기 중 내 코너 코치의 외침: 손이 내려가 있거나, 오래 안 치거나, 뻗은 손을 안 거두거나, 연타가 들어가면
+    corner(limbs, t, hits) {
+      const g = this.g, c = this.cs || (this.cs = { say: t + 6000, low: 0, idle: t, ext: 0, streak: [], prevT: t });
+      const dt = Math.min(0.2, (t - c.prevT) / 1000); c.prevT = t;
+      if (g.koT >= 0 || g.calT >= 0) { c.idle = t; c.low = 0; return; }
+      const L = limbs.leftHand, R = limbs.rightHand;
+      if (!L || !R || !L.visible || !R.visible) return;
+      const fast = (L.speed || 0) > 3 || (R.speed || 0) > 3;
+      if (fast) c.idle = t;
+      const low = L.pos.y < -0.42 && R.pos.y < -0.42 && !fast;
+      c.low = low ? c.low + dt : 0;
+      const ext = (L.reach || 0) > 0.42 || (R.reach || 0) > 0.42;
+      c.ext = ext && !fast ? c.ext + dt : 0;
+      for (const h of hits) c.streak.push(t);
+      c.streak = c.streak.filter((x) => t - x < 1600);
+      if (t < c.say) return;
+      let line = null;
+      if (c.streak.length >= 3) { line = ['좋아, 그거야!', '계속 몰아붙여!', '좋아, 연타!'][Math.floor(t / 1000) % 3]; c.streak.length = 0; }
+      else if (c.low > 1.6) line = '손 올려! 턱 막아!';
+      else if (c.ext > 1.2) line = '손 빨리 거둬!';
+      else if (t - c.idle > 7000) line = ['잽 던져! 거리 재!', '먼저 쳐! 잽!', '움직여, 머리 흔들고!'][Math.floor(t / 1000) % 3];
+      if (!line) return;
+      this.speak(line, 'coach');
+      this.caption(undefined, '코치: ' + line);
+      clearTimeout(this.csT); this.csT = setTimeout(() => this.caption(undefined, ''), 1800);
+      c.say = t + 5500; c.idle = t; c.low = 0; c.ext = 0;
+    }
+
     // KO: 심판이 뛰어들어 경기를 멈추고, 종이 울리고, 아나운서가 승자를 부른다
     onKO() {
       this.koS = { t: 0, cue: 0 };

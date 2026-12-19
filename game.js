@@ -522,7 +522,9 @@
       if (pre) this.pre.onLimbs(o.limbs, t);
       if (this.koT < 0 && this.calT < 0 && !pre) {
         this.combat.applyAssist(o.limbs, t);
-        for (const h of this.combat.update(o.limbs, t, o.head)) this.onHit(h);
+        const hs = this.combat.update(o.limbs, t, o.head);
+        for (const h of hs) this.onHit(h);
+        if (this.pre && this.pre.phase === 'fight' && this.coachOn !== false) this.pre.corner(o.limbs, t, hs);
       }
       this.targets = o;
     }
