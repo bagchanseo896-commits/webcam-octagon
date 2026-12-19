@@ -107,7 +107,10 @@
 
 ```
 git clone --depth 1 https://github.com/makehumancommunity/mpfb2
-node tools/makehuman.js mpfb2/src/mpfb/data [마스크 폴더]
+node tools/makehuman.js mpfb2/src/mpfb/data <system assets 폴더>
+python3 tools/make_textures.py <system assets 폴더>   # fighter-tex.js (피부·머리카락·눈썹·속눈썹 그림)
 ```
 
 `tools/makehuman.js`가 근육질 남성 체형으로 변형하고, 가드 자세로 굽히고, 피부·반바지·글러브를 색칠해 `fighter-data.js`의 상대 선수 부분을 바꿔 쓴다. 1인칭 팔(`limbs`)은 `tools/sculpt.js`가 만든 것을 그대로 둔다. 얼굴은 세 기본 얼굴형을 고르게 섞은 가상의 인물이다.
+
+피부 사진 질감, 머리카락(short01), 눈썹(eyebrow009), 속눈썹은 MakeHuman 공식 [system assets 묶음](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html)(CC0)에서 가져온다. 1인칭 내 팔다리도 같은 모델에서 마디별로 잘라 만든다.

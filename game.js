@@ -103,7 +103,8 @@
       this.oppBones = { armL: byName('armL'), foreL: byName('foreL'), armR: byName('armR'), foreR: byName('foreR') };
 
       const bytes = FightGame.bytes;
-      const skinMat = () => new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.42, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
+      const skinTex = this.texture(D.skinTex);
+      const skinMat = () => new T.MeshPhysicalMaterial({ map: skinTex, color: skinTex ? new T.Color(0.8, 0.68, 0.6) : new T.Color(1, 1, 1), vertexColors: true, roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.42, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
       const cloth = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
       const glove = new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.28 });
       this.flashMats = {};
@@ -119,6 +120,17 @@
         mesh.updateMatrixWorld(true);
         mesh.bind(skeleton);
         this.flashMats[part.name] = skin;
+      }
+      // 머리카락·눈썹·속눈썹 (그림의 투명한 부분은 잘라 낸다)
+      for (const ex of D.extras || []) {
+        const g = this.partGeometry(ex.part);
+        const m = new T.MeshStandardMaterial({ map: this.texture(ex.tex), alphaTest: ex.alphaTest, side: ex.double ? T.DoubleSide : T.FrontSide, roughness: ex.rough, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+        const mesh = new T.SkinnedMesh(g, m);
+        mesh.castShadow = ex.tex === 'hair';
+        mesh.frustumCulled = false;
+        opp.add(mesh);
+        mesh.updateMatrixWorld(true);
+        mesh.bind(skeleton);
       }
       // 눈알
       const hp = D.bones.find((b) => b.name === 'head').pos;
@@ -140,6 +152,20 @@
       this.rig = { head: { x: 0, y: 0, vx: 0, vy: 0 }, body: { x: 0, y: 0, vx: 0, vy: 0 }, flash: { head: 0, body: 0 } };
     }
 
+    // fighter-tex.js 에 들어 있는 그림(data URL)을 질감으로 만든다. 없으면 null (색칠만으로 그린다)
+    texture(name) {
+      const src = root.FIGHTER_TEX && root.FIGHTER_TEX[name];
+      if (!src) return null;
+      this.texCache = this.texCache || {};
+      if (!this.texCache[name]) {
+        const t = new this.T.TextureLoader().load(src);
+        t.colorSpace = this.T.SRGBColorSpace;
+        t.anisotropy = 8;
+        this.texCache[name] = t;
+      }
+      return this.texCache[name];
+    }
+
     static bytes(s) { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
 
     // fighter-data.js 의 압축된 조각을 three.js 도형으로 푼다
@@ -159,6 +185,11 @@
       g.setAttribute('position', new T.BufferAttribute(pos, 3));
       g.setAttribute('normal', new T.BufferAttribute(nrm, 3));
       g.setAttribute('color', new T.BufferAttribute(col, 3));
+      if (part.uv) {
+        const u16 = new Uint16Array(bytes(part.uv).buffer), uv = new Float32Array(nv * 2);
+        for (let i = 0; i < nv * 2; i++) uv[i] = u16[i] / 65535;
+        g.setAttribute('uv', new T.BufferAttribute(uv, 2));
+      }
       if (part.bi) {
         const bi = bytes(part.bi), bw = bytes(part.bw);
         const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
@@ -192,8 +223,8 @@
       const T = this.T, D = root.FIGHTER_DATA.limbs;
       this.tmpA = new T.Vector3(); this.tmpB = new T.Vector3(); this.tmpC = new T.Vector3(); this.tmpM = new T.Matrix4();
       this.hintArm = new T.Vector3(0, 1, -1).normalize();
-      const tone = new T.Color(1.06, 1.02, 1.0); // 내 피부는 상대보다 조금 밝게
-      const skin = new T.MeshPhysicalMaterial({ vertexColors: true, color: tone, roughness: 0.52, clearcoat: 0.2, clearcoatRoughness: 0.45, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
+      const tone = this.texture(root.FIGHTER_DATA.skinTex) ? new T.Color(0.84, 0.72, 0.64) : new T.Color(1.06, 1.02, 1.0); // 내 피부는 상대보다 조금 밝게
+      const skin = new T.MeshPhysicalMaterial({ map: this.texture(root.FIGHTER_DATA.skinTex), vertexColors: true, color: tone, roughness: 0.52, clearcoat: 0.2, clearcoatRoughness: 0.45, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
       const cloth = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
       const glove = new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.28 });
       const mats = [skin, cloth, glove];

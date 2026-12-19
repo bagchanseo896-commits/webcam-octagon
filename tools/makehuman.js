@@ -16,8 +16,8 @@ const path = require('path');
 const zlib = require('zlib');
 
 const DATA = process.argv[2];
-const MASKS = process.argv[3];
-if (!DATA) { console.error('사용법: node tools/makehuman.js <mpfb data 폴더> [마스크 폴더]'); process.exit(1); }
+const ASSETS = process.argv[3]; // makehuman_system_assets 를 푼 폴더 (머리카락·눈썹·속눈썹; 없으면 생략)
+if (!DATA) { console.error('사용법: node tools/makehuman.js <mpfb data 폴더> [system assets 폴더]'); process.exit(1); }
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -45,7 +45,7 @@ const fromTo = (a, b) => {
 
 // ---------- 1. 기본 모델 읽기 ----------
 const S = 0.1; // MakeHuman 단위(dm) -> m
-const V = [], UV = [], vuv = [], faces = [], groups = {};
+const V = [], UV = [], faces = [], groups = {};
 {
   let g = 'none';
   for (const line of fs.readFileSync(path.join(DATA, '3dobjs/base.obj'), 'utf8').split('\n')) {
@@ -54,9 +54,10 @@ const V = [], UV = [], vuv = [], faces = [], groups = {};
     else if (p[0] === 'vt') UV.push([+p[1], +p[2]]);
     else if (p[0] === 'g') g = p[1];
     else if (p[0] === 'f') {
-      const vs = p.slice(1).map((s) => { const [a, b] = s.split('/'); const vi = +a - 1; if (b && vuv[vi] === undefined) vuv[vi] = +b - 1; return vi; });
+      const ts = [];
+      const vs = p.slice(1).map((s) => { const [a, b] = s.split('/'); ts.push(b ? +b - 1 : 0); return +a - 1; });
       (groups[g] || (groups[g] = [])).push(vs);
-      if (g === 'body') faces.push(vs);
+      if (g === 'body') faces.push({ v: vs, t: ts });
     }
   }
 }
@@ -142,8 +143,14 @@ function buildPose(AIMS, ROLLS) {
       const across = sub(bone['pinky_01_' + side].head, bone['index_01_' + side].head);
       const palmN = norm(cross(sub(hand.tail, hand.head), across));
       const ax = mul(norm(cross(palmN, dir)), side === 'r' ? -1 : 1); // 좌우가 거울상이라 부호가 반대
-      const ang = (fm[1] === 'thumb' ? 0.6 : 1) * FINGER_CURL[fm[2]];
-      R = mm(Rp, axisAngle(ax, ang));
+      if (fm[1] === 'thumb') {
+        // 엄지는 손바닥 쪽으로 접어 검지 위에 얹는다: 첫 마디는 손 방향 축으로 돌리고, 나머지는 조금만 굽힌다
+        const hd = norm(sub(hand.tail, hand.head));
+        const sg = (side === 'r' ? 1 : -1) * -1;
+        R = fm[2] === '01' ? mm(Rp, mm(axisAngle(hd, 0.9 * sg), axisAngle(ax, 0.25))) : mm(Rp, axisAngle(ax, 0.55));
+      } else {
+        R = mm(Rp, axisAngle(ax, FINGER_CURL[fm[2]]));
+      }
     }
     pose[n] = { R, p };
   }
@@ -173,16 +180,17 @@ const P = V.map((v, i) => skinPoint(v, vw[i]));
 
 // ---------- 5. 쓸 점만 모으고 한 번 잘게 나눈다 ----------
 const used = new Map();
-const pts = [], rest = [], wts = [], uvs = [];
+const pts = [], rest = [], wts = [];
 const idOf = (vi) => {
-  if (!used.has(vi)) { used.set(vi, pts.length); pts.push(P[vi]); rest.push(REST[vi]); wts.push(vw[vi] || []); uvs.push(UV[vuv[vi]] || [0, 0]); }
+  if (!used.has(vi)) { used.set(vi, pts.length); pts.push(P[vi]); rest.push(REST[vi]); wts.push(vw[vi] || []); }
   return used.get(vi);
 };
-let tris = [];
+// 그림 좌표(UV)는 면의 꼭짓점마다 따로 둔다 (이음매에서 같은 점이 다른 좌표를 가지므로)
+let tris = [], triUV = [];
 for (const f of faces) {
-  const q = f.map(idOf);
-  if (q.length === 3) tris.push(q);
-  else { tris.push([q[0], q[1], q[2]], [q[0], q[2], q[3]]); }
+  const q = f.v.map(idOf), u = f.t.map((t) => UV[t] || [0, 0]);
+  tris.push([q[0], q[1], q[2]]); triUV.push([u[0], u[1], u[2]]);
+  if (q.length === 4) { tris.push([q[0], q[2], q[3]]); triUV.push([u[0], u[2], u[3]]); }
 }
 const mixW = (a, b) => {
   const m = new Map();
@@ -191,20 +199,24 @@ const mixW = (a, b) => {
   return [...m.entries()];
 };
 const subdivide = () => {
-  const mid = new Map(), out = [];
+  const mid = new Map(), out = [], outUV = [];
   const m = (a, b) => {
     const key = a < b ? a * 1e6 + b : b * 1e6 + a;
     if (!mid.has(key)) {
       mid.set(key, pts.length);
       pts.push(mul(add(pts[a], pts[b]), 0.5)); rest.push(mul(add(rest[a], rest[b]), 0.5));
       wts.push(mixW(wts[a], wts[b]));
-      const ua = uvs[a], ub = uvs[b];
-      uvs.push(Math.hypot(ua[0] - ub[0], ua[1] - ub[1]) > 0.2 ? ua : [(ua[0] + ub[0]) / 2, (ua[1] + ub[1]) / 2]);
     }
     return mid.get(key);
   };
-  for (const [a, b, c] of tris) { const ab = m(a, b), bc = m(b, c), ca = m(c, a); out.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]); }
-  tris = out;
+  const mu = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  tris.forEach(([a, b, c], t) => {
+    const [ua, ub, uc] = triUV[t];
+    const ab = m(a, b), bc = m(b, c), ca = m(c, a), uab = mu(ua, ub), ubc = mu(ub, uc), uca = mu(uc, ua);
+    out.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+    outUV.push([ua, uab, uca], [uab, ub, ubc], [uca, ubc, uc], [uab, ubc, uca]);
+  });
+  tris = out; triUV = outUV;
 };
 subdivide();
 // 나눈 면이 각지지 않게 살짝 고르게 한다 (원래 점은 덜, 새 점은 더)
@@ -239,64 +251,14 @@ const hipY = bone.thigh_l.head[1];
 const MAT = { skin: 0, cloth: 1, glove: 2 };
 const mat = new Uint8Array(NV);
 const col = pts.map(() => [0, 0, 0]);
-const mask = {};
-if (MASKS) for (const f of fs.readdirSync(MASKS)) if (f.endsWith('.raw')) mask[f.replace('.raw', '')] = fs.readFileSync(path.join(MASKS, f));
-const sample = (name, uv) => {
-  const m = mask[name];
-  if (!m) return 0;
-  const x = Math.min(511, Math.max(0, Math.round(uv[0] * 511))), y = Math.min(511, Math.max(0, Math.round((1 - uv[1]) * 511)));
-  return m[y * 512 + x] / 255;
-};
-const hash = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
-const noise = (p, f) => {
-  const x = p[0] * f, y = p[1] * f, z = p[2] * f, xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
-  const fx = x - xi, fy = y - yi, fz = z - zi, s = (t) => t * t * (3 - 2 * t);
-  let v = 0;
-  for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) for (let c = 0; c < 2; c++) v += hash(xi + a, yi + b, zi + c) * (a ? s(fx) : 1 - s(fx)) * (b ? s(fy) : 1 - s(fy)) * (c ? s(fz) : 1 - s(fz));
-  return v;
-};
 const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const SKIN = [201, 150, 119], SKIN_RED = [186, 112, 96], SKIN_DARK = [150, 104, 80];
-// 머리털 자리: 기본 모델의 머리카락 틀 근처의 두피
-const hairPts = [];
-{ const set = new Set(); for (const f of groups['helper-hair'] || []) for (const v of f) set.add(v); for (const v of set) hairPts.push(REST[v]); }
-const headTop = bone.head.tail, headBase = bone.head.head;
-const eyeC = { l: cube('joint-l-eye'), r: cube('joint-r-eye') };
 const offs = new Float32Array(NV);
 for (let i = 0; i < NV; i++) {
-  const r = rest[i], uv = uvs[i];
+  const r = rest[i];
   const armW = wOf(i, /arm|hand|clavicle|index|middle|ring|pinky|thumb/);
-  const handW = wOf(i, /^hand_|_01_|thumb_02/), fingW = wOf(i, /index|middle|ring|pinky|thumb/);
-  const headW = wOf(i, /^head$/);
-  let c = SKIN.slice();
-  // 얼룩: 큰 얼룩과 잔 얼룩으로 한 가지 색 느낌을 없앤다
-  const n1 = noise(r, 9), n2 = noise(r, 28);
-  c = mixc(c, SKIN_RED, 0.16 * n1 + 0.05 * n2);
-  c = mixc(c, SKIN_DARK, 0.12 * noise(r, 4));
-  c = mixc(c, SKIN_RED, 0.35 * sample('face', uv) * (headW > 0.5 ? 1 : 0) * 0.5 + 0.55 * sample('ears', uv));
-  c = mixc(c, [150, 70, 72], 0.75 * sample('lips', uv));
-  c = mixc(c, [128, 82, 66], 0.8 * sample('aureolae', uv));
-  c = mixc(c, SKIN_DARK, 0.2 * sample('eyelids', uv));
-  c = mixc(c, [222, 190, 172], 0.7 * Math.max(sample('fingernails', uv), sample('toenails', uv)));
-  if (headW > 0.3) {
-    // 짧게 깎은 머리
-    let d = 1e9;
-    for (const h of hairPts) { const dd = Math.hypot(h[0] - r[0], h[1] - r[1], h[2] - r[2]); if (dd < d) d = dd; }
-    const up = (r[1] - headBase[1]) / Math.max(headTop[1] - headBase[1], 1e-3);
-    const scalp = Math.min(1, Math.max(0, (0.02 - d) / 0.012)) * Math.min(1, Math.max(0, (up - 0.5) / 0.12));
-    c = mixc(c, [52, 42, 38], 0.6 * scalp);
-    // 눈썹: 눈 위 1.6~2.6cm, 앞쪽을 향한 띠
-    for (const s of ['l', 'r']) {
-      const e = eyeC[s], dx = (r[0] - e[0]) * (s === 'l' ? 1 : -1), dy = r[1] - e[1] - 0.021 + dx * dx * 4 - 0.004 * (dx > 0 ? 1 : 0);
-      if (r[2] > e[2] - 0.005 && dx > -0.02 && dx < 0.03) {
-        const b = Math.max(0, 1 - Math.abs(dy) / 0.007) * Math.min(1, (dx + 0.02) / 0.008) * Math.min(1, (0.03 - dx) / 0.01);
-        c = mixc(c, [30, 24, 20], Math.min(1, b * 2));
-      }
-    }
-    // 수염 자국
-    const jaw = Math.min(1, Math.max(0, (0.38 - up) / 0.18)) * Math.min(1, Math.max(0, (r[2] - headBase[2] + 0.02) / 0.03));
-    c = mixc(c, [120, 100, 92], 0.3 * jaw * (1 - sample('lips', uv)));
-  }
+  const handW = wOf(i, /^hand_|_01_|thumb_0[23]/), fingW = wOf(i, /index|middle|ring|pinky|thumb/);
+  // 피부색은 사진 질감에서 온다. 꼭짓점 색은 흰색(음영만 나중에 곱한다)
+  let c = [255, 255, 255];
   // 반바지: 허리 아래 ~ 허벅지 중간 (몸에 붙는 격투기 반바지)
   const top = hipY + 0.085, bot = hipY - 0.2;
   if (armW < 0.05 && r[1] < top && r[1] > bot) {
@@ -313,8 +275,6 @@ for (let i = 0; i < NV; i++) {
     mat[i] = MAT.glove; c = [168, 22, 26]; offs[i] = 0.007;
   } else if (wOf(i, /lowerarm|^hand_/) > 0.5 && dWrist < 0.06) {
     mat[i] = MAT.glove; c = dWrist < 0.035 ? [168, 22, 26] : [20, 20, 22]; offs[i] = 0.005;
-  } else if (fingW > 0.5) {
-    c = mixc(c, SKIN_RED, 0.25);
   }
   col[i] = c;
 }
@@ -341,7 +301,7 @@ N = normals();
     if (mat[i] !== MAT.skin) continue;
     const ao = 1 - Math.min(0.2, Math.max(0, cav[i]) * 2.2) - 0.07 * Math.max(0, -N[i][1]);
     const hi = Math.min(0.08, Math.max(0, -cav[i]) * 2);
-    col[i] = col[i].map((x, a) => Math.min(255, x * (ao + hi) + (a === 0 ? 6 * (1 - ao) : 0)));
+    col[i] = col[i].map((x) => Math.min(255, x * Math.min(1, ao + hi)));
   }
 }
 
@@ -365,9 +325,9 @@ const BONES = [
   { name: 'armR', parent: 1, pos: fin(pose.upperarm_r.p) },
   { name: 'foreR', parent: 5, pos: fin(pose.lowerarm_r.p) },
 ];
-const grp = (i) => {
+const grpW = (ws) => {
   let h = 0, s = 0, p = 0;
-  for (const [n, w] of wts[i]) {
+  for (const [n, w] of ws) {
     if (n === 'head') h += w;
     else if (n === 'neck_01') { h += w * 0.45; s += w * 0.55; }
     else if (n === 'spine_01') { s += w * 0.5; p += w * 0.5; }
@@ -377,6 +337,7 @@ const grp = (i) => {
   const t = h + s + p || 1;
   return [p / t, s / t, h / t];
 };
+const grp = (i) => grpW(wts[i]);
 // 눈: 기본 모델의 눈알 틀에서 자리와 크기를 얻는다
 const eyeOf = (g) => {
   const set = new Set();
@@ -392,26 +353,36 @@ const EYES = [eyeOf('helper-l-eye'), eyeOf('helper-r-eye')];
 const headFwd = mv(pose.head.R, [0, 0, 1]);
 const HEAD_TILT = +Math.atan2(-headFwd[1], headFwd[2]).toFixed(3); // 고개 숙인 각도 (눈알을 같이 돌린다)
 
-function pack(name, pick, pts = PTS, N = NRM, skinned = true, flipW = false) {
-  const map = new Map(), vs = [];
-  const id = (i) => { if (!map.has(i)) { map.set(i, vs.length); vs.push(i); } return map.get(i); };
+// M: { tris, triUV, col, mat, grpOf } — 기본은 몸 전체, 머리카락·눈썹 같은 덧붙이는 조각은 따로 준다
+function pack(name, pick, pts = PTS, N = NRM, skinned = true, flipW = false, M = MAIN) {
+  const map = new Map(), vs = [], vu = [];
+  const q16 = (x) => Math.min(65535, Math.max(0, Math.round(x * 65535)));
+  const id = (i, uv) => {
+    const u = q16(uv[0] - Math.floor(uv[0])), v = q16(uv[1] - Math.floor(uv[1]));
+    const key = i + '|' + u + '|' + v;
+    if (!map.has(key)) { map.set(key, vs.length); vs.push(i); vu.push(u, v); }
+    return map.get(key);
+  };
   const tl = [[], [], []];
-  for (const t of tris) {
-    if (!pick(t)) continue;
-    const m = mat[t[0]] === mat[t[1]] || mat[t[0]] === mat[t[2]] ? mat[t[0]] : mat[t[1]];
-    if (flipW) tl[m].push(id(t[0]), id(t[2]), id(t[1])); else tl[m].push(id(t[0]), id(t[1]), id(t[2]));
-  }
+  M.tris.forEach((t, k) => {
+    if (!pick(t)) return;
+    const mt = M.mat;
+    const m = mt[t[0]] === mt[t[1]] || mt[t[0]] === mt[t[2]] ? mt[t[0]] : mt[t[1]];
+    const u = M.triUV[k];
+    const a = id(t[0], u[0]), b = id(t[1], u[1]), c = id(t[2], u[2]);
+    if (flipW) tl[m].push(a, c, b); else tl[m].push(a, b, c);
+  });
   const nv = vs.length;
   const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
   for (const i of vs) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], pts[i][a]); mx[a] = Math.max(mx[a], pts[i][a]); }
   const P16 = new Uint16Array(nv * 3), N8 = new Int8Array(nv * 3), C = new Uint8Array(nv * 3), BI = new Uint8Array(nv * 2), BW = new Uint8Array(nv);
   vs.forEach((i, n) => {
     for (let a = 0; a < 3; a++) {
-      P16[n * 3 + a] = Math.round(((pts[i][a] - mn[a]) / (mx[a] - mn[a])) * 65535);
+      P16[n * 3 + a] = Math.round(((pts[i][a] - mn[a]) / (mx[a] - mn[a] || 1)) * 65535);
       N8[n * 3 + a] = Math.round(N[i][a] * 127);
-      C[n * 3 + a] = Math.round(Math.min(255, Math.max(0, col[i][a])));
+      C[n * 3 + a] = Math.round(Math.min(255, Math.max(0, M.col[i][a])));
     }
-    const g = grp(i);
+    const g = M.grpOf(i);
     const ord = [0, 1, 2].sort((a, b) => g[b] - g[a]);
     BI[n * 2] = ord[0]; BI[n * 2 + 1] = ord[1];
     BW[n] = Math.round((g[ord[0]] / (g[ord[0]] + g[ord[1]] || 1)) * 255);
@@ -422,11 +393,12 @@ function pack(name, pick, pts = PTS, N = NRM, skinned = true, flipW = false) {
   const I = big ? new Uint32Array(all) : new Uint16Array(all);
   const b64 = (ta) => Buffer.from(ta.buffer, ta.byteOffset, ta.byteLength).toString('base64');
   console.log(name, '점', nv, '면', all.length / 3);
-  const o = { name, min: mn.map((x) => +x.toFixed(5)), max: mx.map((x) => +x.toFixed(5)), big, groups: groupsOut, pos: b64(P16), nrm: b64(N8), col: b64(C), idx: b64(I) };
+  const o = { name, min: mn.map((x) => +x.toFixed(5)), max: mx.map((x) => +x.toFixed(5)), big, groups: groupsOut, pos: b64(P16), nrm: b64(N8), col: b64(C), uv: b64(new Uint16Array(vu)), idx: b64(I) };
   if (skinned) { o.bi = b64(BI); o.bw = b64(BW); }
   return o;
 }
 const PTS = pts, NRM = N;
+const MAIN = { tris, triUV, col, mat, grpOf: (i) => grp(i) };
 
 // ---------- 8. 1인칭 내 팔다리: 같은 사람 모델에서 마디별로 잘라 낸다 ----------
 // 마디 좌표: 원점 = 마디 시작 관절, y = 마디 방향, z = 기준 방향(팔: 이두 안쪽/손등, 다리: 무릎 앞), x = y × z.
@@ -479,6 +451,53 @@ const isHead = (t) => t.filter((i) => grp(i)[2] > 0.5).length >= 2;
 const body = pack('body', (t) => !isHead(t));
 const head = pack('head', isHead);
 
+
+// ---------- 9. 머리카락·눈썹·속눈썹: MakeHuman 의 맞춤 조각(.mhclo)을 이 체형에 맞춰 붙인다 ----------
+function fitted(dir, base, out) {
+  const clo = fs.readFileSync(path.join(ASSETS, dir, base + '.mhclo'), 'utf8').split('\n');
+  const sc = {};
+  let i = 0;
+  for (; i < clo.length; i++) {
+    const p = clo[i].trim().split(/\s+/);
+    if (/^[xyz]_scale$/.test(p[0])) { const a = p[0][0], ax = 'xyz'.indexOf(a); sc[a] = Math.abs(V[+p[1]][ax] - V[+p[2]][ax]) / +p[3]; }
+    if (p[0] === 'verts') { i++; break; }
+  }
+  const pos = [], ws = [];
+  for (; i < clo.length; i++) {
+    const p = clo[i].trim().split(/\s+/).map(Number);
+    if (p.length === 1 && !Number.isNaN(p[0]) && clo[i].trim() !== '') { pos.push(skinWith(pose, REST[p[0]], vw[p[0]])); ws.push(vw[p[0]] || []); continue; }
+    if (p.length < 9 || p.some(Number.isNaN)) { if (pos.length) break; else continue; }
+    const [a, b, c, wa, wb, wc, dx, dy, dz] = p;
+    const r = [0, 1, 2].map((k) => REST[a][k] * wa + REST[b][k] * wb + REST[c][k] * wc);
+    r[0] += dx * sc.x; r[1] += dy * sc.y; r[2] += dz * sc.z;
+    // 가장 많이 기대는 몸 꼭짓점의 뼈 가중치를 따라 움직인다
+    const w = wa >= wb && wa >= wc ? vw[a] : wb >= wc ? vw[b] : vw[c];
+    pos.push(skinWith(pose, r, w || [])); ws.push(w || []);
+  }
+  const uv = [], T2 = [], U2 = [];
+  let vi = 0;
+  for (const line of fs.readFileSync(path.join(ASSETS, dir, base + '.obj'), 'utf8').split('\n')) {
+    const p = line.trim().split(/\s+/);
+    if (p[0] === 'vt') uv.push([+p[1], +p[2]]);
+    else if (p[0] === 'f') {
+      const c = p.slice(1).map((s) => { const [a, b] = s.split('/'); return [+a - 1, uv[+b - 1] || [0, 0]]; });
+      T2.push([c[0][0], c[1][0], c[2][0]]); U2.push([c[0][1], c[1][1], c[2][1]]);
+      if (c.length === 4) { T2.push([c[0][0], c[2][0], c[3][0]]); U2.push([c[0][1], c[2][1], c[3][1]]); }
+    }
+  }
+  const pp = pos.map((q) => add(fin(q), mul([0, 0, 1], out || 0)));
+  const nn = pp.map(() => [0, 0, 0]);
+  for (const [a, b, c] of T2) { const n = cross(sub(pp[b], pp[a]), sub(pp[c], pp[a])); for (const k of [a, b, c]) { nn[k][0] += n[0]; nn[k][1] += n[1]; nn[k][2] += n[2]; } }
+  const M = { tris: T2, triUV: U2, col: pp.map(() => [255, 255, 255]), mat: new Uint8Array(pp.length), grpOf: (k) => grpW(ws[k]) };
+  return pack(base, () => true, pp, nn.map(norm), true, false, M);
+}
+const extras = [];
+if (ASSETS) {
+  extras.push({ tex: 'hair', alphaTest: 0.5, double: true, rough: 0.75, part: fitted('hair/short01', 'short01') });
+  extras.push({ tex: 'eyebrow', alphaTest: 0.25, double: true, rough: 0.8, part: fitted('eyebrows/eyebrow009', 'eyebrow009', 0.0008) });
+  extras.push({ tex: 'eyelash', alphaTest: 0.3, double: true, rough: 0.8, part: fitted('eyelashes/eyelashes01', 'eyelashes01') });
+}
+
 const file = path.join(__dirname, '..', 'fighter-data.js');
 const old = eval(fs.readFileSync(file, 'utf8').replace('window.FIGHTER_DATA =', '(').replace(/;\s*$/, ')'));
 const out = {
@@ -488,6 +507,8 @@ const out = {
   headTilt: HEAD_TILT,
   parts: [body, head],
   limbs,
+  extras,
+  skinTex: 'skin',
 };
 fs.writeFileSync(file, '// tools/makehuman.js (상대 선수) 와 tools/sculpt.js (1인칭 팔) 가 만든 파일. 직접 고치지 말 것.\nwindow.FIGHTER_DATA = ' + JSON.stringify(out) + ';\n');
 console.log('저장:', file, (fs.statSync(file).size / 1e6).toFixed(2) + 'MB', '눈', JSON.stringify(EYES), '고개', HEAD_TILT);
