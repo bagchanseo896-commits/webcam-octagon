@@ -92,7 +92,7 @@
   <label style="color:var(--text)"><input id="look" type="checkbox" checked /> 고개 돌리면 시점도 돌리기</label>
   <label style="color:var(--text)"><input id="coach" type="checkbox" checked /> 경기 중 코치 외침</label>
   <div class="row"><button id="saveRec" class="ghost">동작 기록 저장</button> <button id="replayPre" class="ghost">라커룸부터 다시</button></div>
-  <div id="recInfo" style="color:var(--dim);font-size:12px">카메라로 시작하면 관절 좌표(영상 아님)를 75초 동안 기록해 자동 저장해요.</div>
+  <div id="recInfo" style="color:var(--dim);font-size:12px">카메라로 시작하면 경기가 시작되면 관절 좌표(영상 아님)를 75초 동안 기록해 자동 저장해요.</div>
   <div class="row"><button id="recenter" class="ghost">기준 자세 다시 잡기 (R)</button><button id="again" class="ghost">처음 화면</button></div>
 </div>
 
@@ -267,6 +267,7 @@
   const REC_MS = 75000; // 75초 기록하면 자동으로 저장한다
   function record(res, now) {
     if (game.calT >= 0) return; // 기준 자세를 잡는 동안은 기록하지 않는다
+    if (game.pre && game.pre.active) return; // 라커룸·입장 중에는 기록하지 않는다 (경기 동작만 75초)
     if (rec.started === null) { rec.started = now; rec.aspect = video.videoWidth / video.videoHeight; rec.mode = tracker.mode; rec.stance = $('stance').value; }
     if (now - rec.started > REC_MS) { if (!rec.saved) saveRec(true); return; }
     const hand = (h) => (h && h.lm ? h.lm.map((p) => [r4(p.x), r4(p.y)]) : null);
@@ -277,7 +278,7 @@
       w: res.world.map((p) => [r3(p.x), r3(p.y), r3(p.z)]),
       hl: hand(res.hands && res.hands.left), hr: hand(res.hands && res.hands.right),
       face: !!(res.hands && res.hands.face),
-      g: o ? { head: [r3(o.head.x), r3(o.head.y), r3(o.head.z)], lh: lim('leftHand'), rh: lim('rightHand'), lf: lim('leftFoot'), rf: lim('rightFoot'), cam: r3(game.mapper.camDist || 0), src: game.mapper.distSource } : null,
+      g: o ? { head: [r3(o.head.x), r3(o.head.y), r3(o.head.z)], lh: lim('leftHand'), rh: lim('rightHand'), lf: lim('leftFoot'), rf: lim('rightFoot'), cam: r3(game.mapper.camDist || 0), src: game.mapper.distSource, d: r3(game.combat.oppDist), mz: r3(game.mv ? game.mv.z : 0), mx: r3(game.mv ? game.mv.x : 0) } : null,
     });
     $('recInfo').textContent = `동작 기록 중 ${Math.round((now - rec.started) / 1000)}초 / ${REC_MS / 1000}초`;
   }

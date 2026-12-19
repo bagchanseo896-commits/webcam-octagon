@@ -596,23 +596,26 @@
       p.kind = e.kind; p.height = e.height; p.power = e.power; p.settled = true;
       p.dur = e.kind === 'straight' ? 100 : 140;
     }
-    // 섞은 이동: 연타 압박으로 들어가고, 고개를 옆으로 기울이고 있으면 옆으로 돌고, 한 걸음 넘게 확실히 걸으면 그쪽으로 천천히 간다.
+    // 섞은 이동: 연타 압박으로 들어가고, 고개를 옆으로 기울이고 있으면 옆으로 돌고, 앞뒤로 한 걸음 옮기면 게임에서도 한 걸음 간다.
     // 작은 상체 흔들림이나 카메라 거리 오차로는 위치가 바뀌지 않는다. 상대는 압박이 없으면 원래 거리로 돌아온다
     moveTick(dt, o) {
       const mv = this.mv, cl = (v, a, b) => Math.max(a, Math.min(b, v));
       mv.X *= Math.exp(-dt / 0.9);
       let vz = 0, vx = 0; // vz > 0 = 앞으로
       if (mv.X > 0.8 && this.combat.oppDist > 0.5) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
-      const rz = o ? o.head.z : 0, sz = Math.abs(rz) > 0.2 ? Math.sign(rz) : 0;
-      mv.holdZ = sz && sz === mv.sz ? mv.holdZ + dt : 0; mv.sz = sz;
-      if (mv.holdZ > 0.35) vz += -sz * 0.7;
+      // 걸음: 0.6초 안에 12cm 넘게 앞뒤로 옮기면 한 걸음(35cm)을 간다. 천천히 쏠리는 값(몸을 틀 때 생기는 거리 오차)은 무시한다
+      const rz = o ? o.head.z : 0, now = this.tNow || 0;
+      mv.zh = (mv.zh || []).filter((h) => now - h.t <= 600); mv.zh.push({ t: now, z: rz });
+      const dzs = rz - mv.zh[0].z;
+      if (Math.abs(dzs) > 0.12 && now - (mv.lastStep || -1e9) > 700) { mv.lastStep = now; mv.step = (mv.step || 0) - Math.sign(dzs) * 0.35; mv.zh = []; }
+      if (mv.step) { const sv = Math.sign(mv.step) * Math.min(0.9, Math.abs(mv.step) * 4 + 0.2); vz += sv; mv.step -= sv * dt; if (Math.abs(mv.step) < 0.01) mv.step = 0; }
       const hx = o ? o.head.x : 0, sx = Math.abs(hx) > 0.13 ? Math.sign(hx) : 0;
       mv.holdX = sx && sx === mv.sx ? mv.holdX + dt : 0; mv.sx = sx;
       if (mv.holdX > 0.4) vx = sx * Math.min(1, (Math.abs(hx) - 0.1) * 6) * 0.9;
       const k = 1 - Math.exp(-dt * 8);
       mv.vz += (vz - mv.vz) * k; mv.vx += (vx - mv.vx) * k;
       let d = this.combat.oppDist - mv.vz * dt;
-      if (Math.abs(vz) < 0.01) d += (mv.base - d) * (1 - Math.exp(-dt / 2.5)); // 상대가 원래 거리로 돌아온다
+      if (Math.abs(vz) < 0.01) d += (mv.base - d) * (1 - Math.exp(-dt / 4)); // 상대가 원래 거리로 천천히 돌아온다
       mv.close = d < 0.5 ? mv.close + dt : 0;
       if (mv.close > 1.4) { mv.close = 0; this.foot.back = Math.max(this.foot.back, 0.3); } // 너무 붙으면 떨어진다
       this.combat.oppDist = cl(d, 0.42, 1.8);
