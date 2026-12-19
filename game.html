@@ -230,7 +230,7 @@
     pctx.restore();
     if (res) game.onPose(res.lm, res.world, now, res.hands);
     else ui.states({ tracking: false });
-    if (res) record(res, now);
+    if (res) { try { record(res, now); } catch (e) { console.warn('기록 실패', e); } } // 기록이 실패해도 게임은 계속된다
     countFps(now);
   }
 
