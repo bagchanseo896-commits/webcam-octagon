@@ -525,6 +525,7 @@
         const hs = this.combat.update(o.limbs, t, o.head);
         for (const h of hs) this.onHit(h);
         if (this.pre && this.pre.phase === 'fight' && this.coachOn !== false) this.pre.corner(o.limbs, t, hs);
+        if (this.pre && this.pre.phase === 'fight') this.pre.breathe(o.limbs, t);
       }
       this.targets = o;
     }
@@ -538,7 +539,7 @@
       const hh = Object.assign({}, h, { screen: this.project(h.point) });
       if (!h.guessed) { show(hh); return; }
       if (this.pendName) { clearTimeout(this.pendName.timer); show(this.pendName.h); }
-      const pn = (this.pendName = { h: hh, show, timer: setTimeout(() => { if (this.pendName === pn) { this.pendName = null; show(hh); } }, 220) });
+      const pn = (this.pendName = { h: hh, show, timer: setTimeout(() => { if (this.pendName === pn) { this.pendName = null; show(hh); } }, h.arm ? 220 : 380) }); // 발차기는 인식이 다리를 거둔 뒤에 와서 조금 더 기다린다
     }
     renameHit(e) {
       const pn = this.pendName;

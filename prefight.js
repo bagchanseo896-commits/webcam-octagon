@@ -776,6 +776,29 @@
     }
     flashBurst(r) { if (this.flash) this.flash.rate = Math.max(this.flash.rate, r); }
 
+    // 내 숨소리: 많이 치고 움직일수록 숨이 거칠고 빨라진다. 주먹을 낼 때마다 짧게 '츳' 하고 내뱉는다
+    breathe(limbs, t) {
+      const g = this.g, b = this.br || (this.br = { e: 0, next: t + 2000, prevT: t, inh: true, fast: {} });
+      const dt = Math.min(0.2, (t - b.prevT) / 1000); b.prevT = t;
+      if (!g.audio || g.calT >= 0 || this.breathOff) return;
+      let work = 0;
+      for (const key of ['leftHand', 'rightHand', 'leftFoot', 'rightFoot']) {
+        const l = limbs[key]; if (!l || !l.visible) continue;
+        const sp = l.speed || 0;
+        if (sp > 2.5) work += sp - 2;
+        const f = sp > 4.2;
+        if (f && !b.fast[key] && t - (b.lastSnap || 0) > 180) { b.lastSnap = t; try { g.burst(2600, 0.8, 0.07, 0.05, 'bandpass', g.audio.currentTime, 1700); } catch (e) { /* */ } }
+        b.fast[key] = f;
+      }
+      b.e = Math.min(1, Math.max(0, b.e + work * dt * 0.25 - dt * 0.035));
+      if (t < b.next) return;
+      const e = b.e, now = g.audio.currentTime;
+      const dur = b.inh ? 0.55 - 0.25 * e : 0.6 - 0.3 * e, vol = 0.012 + 0.07 * e;
+      try { g.burst(b.inh ? 900 : 650, 0.6, dur, vol, 'bandpass', now, b.inh ? 1300 : 420); } catch (e2) { /* */ }
+      b.next = t + (dur + (b.inh ? 0.15 : 0.9 - 0.6 * e)) * 1000;
+      b.inh = !b.inh;
+    }
+
     // 경기 중 내 코너 코치의 외침: 손이 내려가 있거나, 오래 안 치거나, 뻗은 손을 안 거두거나, 연타가 들어가면
     corner(limbs, t, hits) {
       const g = this.g, c = this.cs || (this.cs = { say: t + 6000, low: 0, idle: t, ext: 0, streak: [], prevT: t });
@@ -783,8 +806,8 @@
       if (g.koT >= 0 || g.calT >= 0) { c.idle = t; c.low = 0; return; }
       const L = limbs.leftHand, R = limbs.rightHand;
       if (!L || !R || !L.visible || !R.visible) return;
-      const fast = (L.speed || 0) > 3 || (R.speed || 0) > 3;
-      if (fast) c.idle = t;
+      const fast = (L.speed || 0) > 2.5 || (R.speed || 0) > 2.5;
+      if (fast || hits.length) c.idle = t;
       const low = L.pos.y < -0.42 && R.pos.y < -0.42 && !fast;
       c.low = low ? c.low + dt : 0;
       const ext = (L.reach || 0) > 0.42 || (R.reach || 0) > 0.42;
