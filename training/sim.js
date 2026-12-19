@@ -539,7 +539,7 @@ function makeCase(seed, kind) {
   const fps = ENV.FPS ? +ENV.FPS : R.pick(ENV.LOWFPS ? [12, 14, 16, 18, 20, 24, 30, 30, 30, 45, 60] : [20, 24, 30, 30, 30, 30, 45, 60]) * R.range(0.85, 1.05);
   const nScr = R.range(0.0008, 0.0045); // 화면 좌표 떨림 (폭 대비)
   const nXY = R.range(0.004, 0.014), nZ = R.range(0.01, 0.04); // 3D 좌표 떨림 (m)
-  const zComp = R.range(0.7, 1.0); // MediaPipe는 깊이를 실제보다 얕게 추정하는 경향
+  const zComp = R.range(ENV.ZCW ? +ENV.ZCW : 0.7, 1.0); // MediaPipe는 깊이를 실제보다 얕게 추정하는 경향
   const lag = R.range(0.5, 1.0); // 추적 필터의 지연 (1이면 지연 없음)
   const cp = Math.cos(pitch), sp = Math.sin(pitch);
 
