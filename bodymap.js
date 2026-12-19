@@ -286,7 +286,7 @@
           out.limbs[key] = Object.assign({}, held.limb, { vel: { x: 0, y: 0, z: 0 }, speed: 0, heldOver: true });
           continue;
         }
-        this.signS = this.signS || {}; this.sx = this.sx || {};
+        this.signS = this.signS || {}; this.sx = this.sx || {}; this.handAx = this.handAx || {};
         const ENVB = typeof process !== 'undefined' && process.env ? process.env : {};
         const SPIKE_ON = ENVB.SPK !== '0', SIGN_ON = ENVB.SG !== '0', SIGN_TAU = +(ENVB.SGT || 0.07), SIGN_HI = +(ENVB.SGH || 0.08), SIGN_LO = +(ENVB.SGL || 0.04);
         const typ = L.arm ? [0.29 * sizeK, 0.26 * sizeK] : [0.44 * sizeK, 0.43 * sizeK];
@@ -401,7 +401,32 @@
           ? { x: (end.x - headF.x) / lastSpread, y: end.y - headF.y + 0.17 * sizeK, z: zz }
           : { x: end.x - headF.x * 0.3, y: end.y + 0.72 * sizeK, z: zz };
         const limb = { pos: end, mid, root: rootPos, vel, speed: Math.hypot(vel.x, vel.y, vel.z), visible, side: L.side, arm: L.arm, phys, reach };
-        if (L.arm) this.mapHand(key, limb, hands && hands[L.side], t, dt);
+        if (L.arm) {
+          this.mapHand(key, limb, hands && hands[L.side], t, dt);
+          // 손목 꺾임과 손등 방향: 손가락 추적이 있으면 그 값으로, 없으면 몸 추적의 검지·새끼손가락 점으로 구한다
+          const left = L.side === 'left';
+          let A = null, B = null;
+          if (limb.fingers) { A = limb.fingers[5]; B = limb.fingers[17]; }
+          else {
+            const iw = world[left ? 19 : 20], pw = world[left ? 17 : 18];
+            if (iw && pw && okLo(left ? 19 : 20) && okLo(left ? 17 : 18)) {
+              A = { x: -(iw.x - pc.x), y: -(iw.y - pc.y), z: iw.z - pc.z };
+              B = { x: -(pw.x - pc.x), y: -(pw.y - pc.y), z: pw.z - pc.z };
+            }
+          }
+          if (A && B) {
+            const hm = this.handAx[key] || (this.handAx[key] = { d: null, n: null });
+            let d = { x: A.x + B.x, y: A.y + B.y, z: A.z + B.z };
+            let n = { x: A.y * B.z - A.z * B.y, y: A.z * B.x - A.x * B.z, z: A.x * B.y - A.y * B.x };
+            if (!left) n = { x: -n.x, y: -n.y, z: -n.z };
+            const nz = (v) => { const m = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / m, y: v.y / m, z: v.z / m }; };
+            d = nz(d); n = nz(n);
+            const k = hm.d ? Math.min(1, dt / (limb.fingers ? 0.05 : 0.12)) : 1; // 몸 추적의 손가락 점은 더 떨리므로 더 천천히 따라간다
+            hm.d = hm.d ? nz({ x: hm.d.x + (d.x - hm.d.x) * k, y: hm.d.y + (d.y - hm.d.y) * k, z: hm.d.z + (d.z - hm.d.z) * k }) : d;
+            hm.n = hm.n ? nz({ x: hm.n.x + (n.x - hm.n.x) * k, y: hm.n.y + (n.y - hm.n.y) * k, z: hm.n.z + (n.z - hm.n.z) * k }) : n;
+            limb.handDir = hm.d; limb.handBack = hm.n; limb.handSure = limb.fingers ? 1 : 0.6;
+          }
+        }
         out.limbs[key] = limb;
         if (visible) this.held[key] = { t, limb };
       }

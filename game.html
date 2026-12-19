@@ -338,6 +338,7 @@
       pctx.fillText('데모: ' + (MoveDetector.LABELS[c.kind] || { duck: '숙이기', slip: '피하기' }[c.kind] || c.kind), 12, 28);
       // 손가락도 보이게: 평소에는 주먹, 숙이거나 피할 때는 손을 편다
       const curl = c.kind === 'duck' || c.kind === 'slip' ? 0.15 : 0.92;
+      game.wristTrack = false; // 데모의 손 모양은 지어낸 것이라 손목 꺾임에는 쓰지 않는다
       game.onPose(f.lm, f.world, demo.base + f.t, { left: demoHand('left', curl), right: demoHand('right', curl) });
       countFps(now);
     }

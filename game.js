@@ -752,9 +752,31 @@
           bend.copy(m.root).add(m.pos).multiplyScalar(0.5).sub(m.mid);
           if (bend.lengthSq() > 0.0004) m.hint.lerp(bend.normalize(), 0.3).normalize(); else m.hint.lerp(this.hintArm, 0.1).normalize();
           this.setLimbTo(m.seg2, m.root, m.mid, m.hint); // 이두가 접히는 안쪽을 향한다
-          this.setLimbTo(m.seg, m.mid, m.pos, this.hintArm); // 손등은 세운 팔에선 앞, 뻗은 팔에선 위를 본다
+          // 팔뚝 비틀림: 손등이 향하는 쪽으로 팔뚝도 같이 돈다 (추적이 없으면 세운 팔에선 앞, 뻗은 팔에선 위)
+          const T3 = this.T.Vector3;
+          m.twist = m.twist || new T3().copy(this.hintArm); m.wrist = m.wrist || new T3(); m.fwd = m.fwd || new T3();
+          const fa = m.fwd.subVectors(m.pos, m.mid).normalize();
+          const sure = l.handBack && this.wristTrack !== false ? l.handSure || 0.6 : 0;
+          const wantN = this.tmpV.copy(this.hintArm);
+          if (sure) wantN.lerp(this.tmpA.set(l.handBack.x, l.handBack.y, l.handBack.z), 0.75 * sure).normalize();
+          m.twist.lerp(wantN, 1 - Math.exp(-dt * 14)).normalize();
+          this.setLimbTo(m.seg, m.mid, m.pos, m.twist);
           m.end.position.copy(m.pos);
-          m.end.quaternion.copy(m.seg.quaternion);
+          // 손목 꺾임: 주먹은 팔뚝과 일직선이 아니라 손이 실제로 향하는 쪽을 본다 (최대 약 50도)
+          const wd = this.tmpV.copy(fa);
+          if (sure && l.handDir) {
+            wd.set(l.handDir.x, l.handDir.y, l.handDir.z);
+            const c = wd.dot(fa), lim = 0.64;
+            if (c < lim) { wd.addScaledVector(fa, -c).normalize().multiplyScalar(Math.sqrt(1 - lim * lim)).addScaledVector(fa, lim); }
+            wd.lerp(fa, 1 - sure).normalize();
+          }
+          if (m.wrist.lengthSq() < 0.5) m.wrist.copy(wd); else m.wrist.lerp(wd, 1 - Math.exp(-dt * 16)).normalize();
+          const zv = this.tmpB.copy(m.twist).addScaledVector(m.wrist, -m.twist.dot(m.wrist));
+          if (zv.lengthSq() < 1e-6) zv.set(0, 1, 0).addScaledVector(m.wrist, -m.wrist.y);
+          zv.normalize();
+          const xv = this.tmpC.crossVectors(m.wrist, zv);
+          this.tmpM.makeBasis(xv, m.wrist, zv);
+          m.end.quaternion.setFromRotationMatrix(this.tmpM);
           m.end.scale.set(m.end.userData.flip, 1, 1);
         } else {
           if (bend.lengthSq() > 0.0004) m.hint.lerp(bend.normalize().negate(), 0.3).normalize(); // 무릎이 튀어나온 쪽이 앞
