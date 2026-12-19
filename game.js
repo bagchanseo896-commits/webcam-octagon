@@ -673,6 +673,14 @@
         if (m.capE) m.capE.visible = m.capS.visible = show;
         if (!show) { m.has = false; if (m.hand) m.hand.g.visible = false; continue; }
         const tp = this.tmpV.set(l.pos.x, l.pos.y + EYE, l.pos.z);
+        // 글러브와 발은 상대 몸을 뚫고 들어가지 않는다: 닿은 자리에서 멈춘다
+        if (this.koT < 0) {
+          const rr = l.arm ? 0.05 : 0.07;
+          for (const z of this.combat.zones()) {
+            const d2 = (l.pos.x - z.x) ** 2 + (l.pos.y - z.y) ** 2, R = z.r * 0.8 + rr;
+            if (d2 < R * R) tp.z = Math.max(tp.z, z.z + Math.sqrt(R * R - d2));
+          }
+        }
         if (!m.has) m.pos.copy(tp); else m.pos.lerp(tp, follow);
         const tm = this.tmpV.set(l.mid.x, l.mid.y + EYE, l.mid.z);
         if (!m.has) m.mid.copy(tm); else m.mid.lerp(tm, follow);

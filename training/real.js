@@ -66,9 +66,20 @@ function makeRealCase(seed, item, opts = {}) {
   const wr = R.range(0.8, 1.25);
   const warp = opts.warp ? wr : 1; // 학습할 때는 빠르기도 조금씩 바꾼다
   const i0 = Math.round(start / clip.dt);
-  const yaw = clip.yaw[s ? s.a : i0] + R.range(-14, 14) * DEG;
-  const f0 = clip.frames[i0];
-  const org = [(f0[23][0] + f0[24][0]) / 2, 0, (f0[23][2] + f0[24][2]) / 2];
+  // 카메라(= 화면 속 상대)가 있는 방향: 뻗는 타격은 실제로 친 방향, 나머지는 얼굴이 향한 방향. 사람이 완벽히 겨누지는 않으므로 조금 어긋나게 한다
+  let yaw = clip.yaw[s ? s.a : i0];
+  if (s && ['straight', 'body_straight', 'front_kick', 'side_kick'].includes(s.label)) {
+    const fh = clip.frames[s.hit], e = s.limb === 'arm' ? (s.side === 'left' ? 15 : 16) : (s.side === 'left' ? 27 : 28);
+    const cx = (fh[23][0] + fh[24][0]) / 2, cz = (fh[23][2] + fh[24][2]) / 2;
+    let d = Math.atan2(fh[e][0] - cx, fh[e][2] - cz) - yaw;
+    while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    yaw += Math.max(-0.6, Math.min(0.6, d));
+  }
+  yaw += R.range(-9, 9) * DEG;
+  // 구간 동안 걸어 다녀도 화면 밖으로 나가지 않게, 구간 전체의 가운데를 원점으로 잡는다
+  let mx = 0, mz = 0, mn = 0;
+  for (let i = i0; i <= Math.min(clip.frames.length - 1, Math.round(end / clip.dt)); i += 6) { const fr = clip.frames[i]; mx += (fr[23][0] + fr[24][0]) / 2; mz += (fr[23][2] + fr[24][2]) / 2; mn++; }
+  const org = [mx / mn, 0, mz / mn];
   const sk = (t) => {
     const p = poseAt(clip, start + t * warp), o = {};
     for (const id of IDS) {
@@ -90,10 +101,28 @@ function makeRealCase(seed, item, opts = {}) {
   const vfov = 2 * Math.atan(Math.tan(hfov / 2) / aspect);
   const height = 1.75 * sc;
   const minFull = (height * 1.12) / (2 * Math.tan(vfov / 2));
-  const D = needLegs ? R.range(minFull + 0.3, minFull + 1.6) : R.range(Math.max(1.3, minFull * 0.55), minFull + 1.2);
+  let D = needLegs ? R.range(minFull + 0.3, minFull + 1.6) : R.range(Math.max(1.3, minFull * 0.55), minFull + 1.2);
   const camH = R.range(0.7, 1.5);
   const full = needLegs || D >= minFull;
-  const pitch = Math.atan2(height * (full ? R.range(0.46, 0.56) : R.range(0.72, 0.8)) - camH, D) + R.range(-3, 3) * DEG;
+  const aimK = full ? R.range(0.46, 0.56) : R.range(0.72, 0.8), tiltE = R.range(-3, 3) * DEG;
+  let pitch = 0;
+  // 구간 내내 필요한 관절이 화면 안에 있을 때까지 물러선다 (웹캠 앞의 사람은 화면 안에서 움직인다)
+  const needIds = full ? IDS : [0, 11, 12, 13, 14, 15, 16, 23, 24];
+  for (let it = 0; it < 30; it++) {
+    pitch = Math.atan2(height * aimK - camH, D) + tiltE;
+    const c0 = Math.cos(pitch), s0 = Math.sin(pitch);
+    let okAll = true;
+    for (let tt = 0; tt <= total && okAll; tt += 70) {
+      const p = sk(tt);
+      for (const i of needIds) {
+        const vy = p[i][1] - camH, vz = D - p[i][2];
+        const dd = -vy * s0 + vz * c0, x = 0.5 + (f * p[i][0]) / dd, y = 0.5 - (f * aspect * (vy * c0 + vz * s0)) / dd;
+        if (dd < 0.4 || x < 0.03 || x > 0.97 || y < 0.03 || y > 0.97) { okAll = false; break; }
+      }
+    }
+    if (okAll) break;
+    D += 0.2;
+  }
   const fps = R.pick([20, 24, 30, 30, 30, 30, 45, 60]) * R.range(0.85, 1.05);
   const nScr = R.range(0.0008, 0.0045), nXY = R.range(0.004, 0.014), nZ = R.range(0.01, 0.04);
   const zComp = R.range(0.7, 1.0), lag = R.range(0.5, 1.0);
@@ -121,8 +150,11 @@ function makeRealCase(seed, item, opts = {}) {
       lm[i] = { x, y, z: 0, visibility };
       world[i] = { x: wx, y: wy, z: wz, visibility };
     }
+    // 떨림을 넣기 전의 실제 위치 (정확도 측정용)
+    const truth = {};
+    for (const i of IDS) truth[i] = { x: cam[i][0] - hip[0], y: -(cam[i][1] - hip[1]), z: cam[i][2] - hip[2] };
     prev = { lm, world };
-    frames.push({ t, lm, world, hold: false, base: false });
+    frames.push({ t, lm, world, truth, hold: false, base: false });
     t += (1000 / fps) * R.range(0.85, 1.2);
   }
   const lead = stance === 'southpaw' ? 'right' : 'left';

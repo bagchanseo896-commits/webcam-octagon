@@ -96,6 +96,11 @@ const NEGATIVES = ['idle', 'lower_arms', 'slow_reach', 'touch_head', 'march', 's
  */
 function makeCase(seed, kind) {
   const R = rng(seed);
+  // 실제 사람 동작(모션 캡처)에서 본 특징을 절반의 동작에 넣는다:
+  // 몸을 더 옆으로 틀고 서고, 칠 때 몸통이 훨씬 크게 돌며, 연타 중이라 반대 손이 돌아오는 도중에 친다.
+  const R2 = rng(seed * 7 + 13);
+  const realStyle = R2() < 0.5;
+  const TW = realStyle ? R2.range(1, 1.9) : 1;
   const sc = R.range(0.85, 1.15); // 키 약 150~200cm
   const stance = R() < 0.75 ? 'orthodox' : 'southpaw';
   const lead = stance === 'orthodox' ? 'left' : 'right';
@@ -124,7 +129,7 @@ function makeCase(seed, kind) {
   const A = side === 'left' ? 'la' : 'ra', KP = side === 'left' ? 'lkp' : 'rkp';
   const armLen = DIM.upper + DIM.fore;
 
-  const yaw0 = -SGN[lead] * R.range(0, 32) * DEG + R.range(-10, 10) * DEG; // 옆으로 선 정도
+  const yaw0 = -SGN[lead] * R.range(0, 32) * DEG + R.range(-10, 10) * DEG - (realStyle ? SGN[lead] * R2.range(0, 26) * DEG : 0); // 옆으로 선 정도
   // 타격은 몸이 틀어져 있어도 화면 속 상대(카메라 방향)를 향한다
   const aim = (v, tw = 0) => rotY(v, -(yaw0 + tw));
   const pre = R.range(700, 1300); // 동작 전 대기
@@ -136,11 +141,22 @@ function makeCase(seed, kind) {
   let yawDrift = 0, zDrift = 0, xDrift = 0, driftT = [pre, pre + 500];
 
   const punchBack = () => push(R.range(150, 350), base);
+  // 연타: 반대 손이 방금 친 자리에서 돌아오는 도중에 이 타격이 시작된다
+  let comboIn = false;
+  if (realStyle && STRIKES.includes(kind) && !isKick && R2() < 0.45) {
+    comboIn = true;
+    const Wo = side === 'left' ? 'rw' : 'lw', so = -sg;
+    const ext = clone(base);
+    ext.twist = -so * R2.range(10, 45) * DEG;
+    ext[Wo] = aim([-so * R2.range(0.03, 0.19), R2.range(-0.3, 0.12), armLen * R2.range(0.7, 0.97)], ext.twist);
+    keys.length = 0;
+    keys.push({ t: 0, q: ext }, { t: pre - R2.range(140, 300), q: ext }, { t: pre - R2.range(0, 50), q: base });
+  }
   switch (kind) {
     case 'jab':
     case 'straight': {
       const q = clone(base);
-      q.twist = -sg * (kind === 'jab' ? R.range(4, 20) : R.range(12, 38)) * DEG;
+      q.twist = (-sg * (kind === 'jab' ? R.range(4, 20) : R.range(12, 38)) * DEG) * TW;
       q[W] = aim([-sg * R.range(0.03, 0.19), R.range(-0.06, 0.12), armLen * R.range(0.86, 0.99)], q.twist); // 가운데 선의 상대를 향해 뻗는다
       q.leanZ += R.range(0, 0.08);
       push(R.range(90, 220), q);
@@ -153,10 +169,10 @@ function makeCase(seed, kind) {
       const wind = clone(base);
       wind[W] = [sg * R.range(0.04, 0.2), R.range(-0.06, 0.06), R.range(0.16, 0.3)];
       wind[Pk] = [sg, R.range(-0.5, 0.1), -0.2];
-      wind.twist = sg * R.range(5, 20) * DEG;
+      wind.twist = (sg * R.range(5, 20) * DEG) * TW;
       push(R.range(100, 220), wind);
       const q = clone(base);
-      q.twist = -sg * R.range(15, 40) * DEG;
+      q.twist = (-sg * R.range(15, 40) * DEG) * TW;
       q.leanZ += R.range(0.04, 0.14); // 훅은 몸을 실어 안쪽으로 들어가며 친다
       q[W] = aim([-sg * R.range(0.2, 0.34), R.range(-0.04, 0.1), R.range(0.24, 0.38)], q.twist);
       q[Pk] = [sg, R.range(-0.3, 0.3), -0.2];
@@ -169,10 +185,10 @@ function makeCase(seed, kind) {
       const dip = clone(base);
       dip[W] = [-sg * R.range(-0.04, 0.06), R.range(-0.42, -0.26), R.range(0.12, 0.26)];
       dip.hy -= R.range(0.02, 0.1);
-      dip.twist = sg * R.range(0, 15) * DEG;
+      dip.twist = (sg * R.range(0, 15) * DEG) * TW;
       push(R.range(120, 260), dip);
       const q = clone(base);
-      q.twist = -sg * R.range(10, 30) * DEG;
+      q.twist = (-sg * R.range(10, 30) * DEG) * TW;
       q.leanZ += R.range(0.04, 0.14);
       q[W] = aim([-sg * R.range(0.04, 0.16), R.range(0.08, 0.24), R.range(0.24, 0.4)], q.twist);
       q[Pk] = [sg * 0.3, -1, -0.3];
@@ -186,15 +202,15 @@ function makeCase(seed, kind) {
       const wind = clone(base);
       wind[W] = [sg * R.range(0.02, 0.16), R.range(0.1, 0.24), R.range(0.0, 0.12)];
       wind[Pk] = [sg, R.range(0.2, 0.8), -0.3];
-      wind.twist = sg * R.range(5, 20) * DEG;
+      wind.twist = (sg * R.range(5, 20) * DEG) * TW;
       push(R.range(110, 220), wind);
       const arc = clone(base);
-      arc.twist = -sg * R.range(8, 20) * DEG;
+      arc.twist = (-sg * R.range(8, 20) * DEG) * TW;
       arc[W] = aim([sg * R.range(-0.04, 0.08), R.range(0.26, 0.4), R.range(0.22, 0.36)], arc.twist);
       arc[Pk] = [sg, 1, 0];
       push(R.range(60, 120), arc);
       const q = clone(base);
-      q.twist = -sg * R.range(25, 45) * DEG;
+      q.twist = (-sg * R.range(25, 45) * DEG) * TW;
       q.leanX = -sg * R.range(0.08, 0.2);
       q.leanZ += R.range(0.06, 0.16);
       q.hy -= R.range(0.02, 0.1);
@@ -209,7 +225,7 @@ function makeCase(seed, kind) {
     case 'body_straight': {
       // 보디 스트레이트: 무릎을 굽혀 높이를 낮추고 배 높이로 뻗는다
       const q = clone(base);
-      q.twist = -sg * (kind === 'body_jab' ? R.range(4, 20) : R.range(12, 38)) * DEG;
+      q.twist = (-sg * (kind === 'body_jab' ? R.range(4, 20) : R.range(12, 38)) * DEG) * TW;
       q.hy -= R.range(0.06, 0.2);
       q.leanZ += R.range(0.04, 0.14);
       q[W] = aim([-sg * R.range(0.03, 0.19), -R.range(0.3, 0.5), armLen * R.range(0.84, 0.97)], q.twist);
@@ -223,11 +239,11 @@ function makeCase(seed, kind) {
       const wind = clone(base);
       wind[W] = [sg * R.range(0.06, 0.22), -R.range(0.26, 0.42), R.range(0.1, 0.24)];
       wind[Pk] = [sg, R.range(-0.6, -0.1), -0.3];
-      wind.twist = sg * R.range(5, 20) * DEG;
+      wind.twist = (sg * R.range(5, 20) * DEG) * TW;
       wind.hy -= R.range(0.04, 0.14);
       push(R.range(110, 230), wind);
       const q = clone(wind);
-      q.twist = -sg * R.range(15, 40) * DEG;
+      q.twist = (-sg * R.range(15, 40) * DEG) * TW;
       q.leanZ += R.range(0.04, 0.14);
       q.leanX = sg * R.range(0, 0.1);
       q[W] = aim([-sg * R.range(0.2, 0.34), -R.range(0.3, 0.46), R.range(0.24, 0.38)], q.twist);
@@ -242,10 +258,10 @@ function makeCase(seed, kind) {
       const wind = clone(base);
       wind[W] = [sg * R.range(0, 0.1), R.range(0.0, 0.14), R.range(0.08, 0.18)];
       wind[Pk] = [sg, R.range(-0.4, 0.2), -0.4];
-      wind.twist = sg * R.range(5, 20) * DEG;
+      wind.twist = (sg * R.range(5, 20) * DEG) * TW;
       push(R.range(100, 200), wind);
       const q = clone(base);
-      q.twist = -sg * R.range(25, 50) * DEG;
+      q.twist = (-sg * R.range(25, 50) * DEG) * TW;
       q.leanZ += R.range(0.06, 0.16);
       q[W] = [-sg * R.range(0.2, 0.33), R.range(-0.02, 0.14), R.range(0.02, 0.12)];
       q[Pk] = [-sg * R.range(0, 0.4), R.range(-0.1, 0.5), 1];
@@ -275,10 +291,10 @@ function makeCase(seed, kind) {
       const ch = clone(base);
       ch[A] = [sg * R.range(0.0, 0.1), R.range(0.5, 0.72), R.range(0.05, 0.2)];
       ch[KP] = [sg * 0.3, 0.8, 0.6];
-      ch.twist = tw * 0.6;
+      ch.twist = (tw * 0.6) * TW;
       push(up * 0.5, ch);
       const q = clone(ch);
-      q.twist = tw;
+      q.twist = (tw) * TW;
       q.leanX = -sg * R.range(0.14, 0.3);
       q.leanZ -= R.range(0.06, 0.18);
       q.dTorso = -R.range(0, 0.05);
@@ -310,7 +326,7 @@ function makeCase(seed, kind) {
         q[KP] = [sg * 0.6, 0.8, 0.4];
         q.leanX = -sg * (hi ? R.range(0.16, 0.32) : lo ? R.range(0, 0.1) : R.range(0.05, 0.2));
         q.dTorso = -(hi ? R.range(0.02, 0.08) : R.range(0, 0.03));
-        q.twist = sg * R.range(10, 40) * DEG;
+        q.twist = (sg * R.range(10, 40) * DEG) * TW;
       }
       push(up * 0.45, ch);
       if (kind === 'front_kick') {
@@ -374,7 +390,7 @@ function makeCase(seed, kind) {
         // 필리 쉘: 앞손은 배 앞을 가로질러 내리고, 앞어깨를 올려 턱을 가린다. 뒷손은 턱 옆
         q[Wl] = [-sl * R.range(0.2, 0.36), -R.range(0.26, 0.42), R.range(0.08, 0.2)];
         q[Pl] = [sl, -0.6, -0.2];
-        q.twist = -sl * R.range(10, 32) * DEG;
+        q.twist = (-sl * R.range(10, 32) * DEG) * TW;
         q.leanZ -= R.range(0, 0.06);
       } else if (kind === 'guard_long') {
         // 롱 가드: 앞손을 길게 뻗어 거리를 재고, 뒷손은 턱 옆
@@ -473,7 +489,7 @@ function makeCase(seed, kind) {
       // 어깨만 살짝 넣는 속임 동작: 팔은 조금만 나간다
       const q = clone(base);
       q[W] = [q[W][0], q[W][1], q[W][2] + R.range(0.05, 0.12)];
-      q.twist = -sg * R.range(5, 15) * DEG;
+      q.twist = (-sg * R.range(5, 15) * DEG) * TW;
       push(R.range(100, 200), q);
       push(R.range(150, 300), base);
       break;
@@ -570,7 +586,7 @@ function makeCase(seed, kind) {
     const truth = {};
     for (const i of IDS) truth[i] = { x: cam[i][0] - hip[0], y: -(cam[i][1] - hip[1]), z: cam[i][2] - hip[2] };
     prev = { lm, world };
-    frames.push({ t, lm, world, truth, hold: hold ? t >= hold[0] + 60 && t <= hold[1] : false, base: t < pre - 80 });
+    frames.push({ t, lm, world, truth, hold: hold ? t >= hold[0] + 60 && t <= hold[1] : false, base: !comboIn && t < pre - 80 });
     t += (1000 / fps) * R.range(0.85, 1.2);
   }
 
