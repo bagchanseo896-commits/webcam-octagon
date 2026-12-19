@@ -281,6 +281,27 @@
       const X = (this.extra = new T.Group());
       Wd.add(X);
       const FY = -STAGE_H;
+      // 관중석 카메라 플래시: 관중석 곳곳에서 짧게 번쩍인다 (입장, 소개, 큰 타격 때)
+      {
+        const N = 260, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+        for (let i = 0; i < N; i++) {
+          const a = Math.random() * Math.PI * 2, k = Math.random(), up = Math.random() < 0.75;
+          const r = up ? 11.8 + k * 9 : 21.8 + k * 7, y = up ? FY + 1.6 + k * 5 : 8.4 + k * 5.4;
+          pos[i * 3] = Math.cos(a) * r; pos[i * 3 + 1] = y + 0.5; pos[i * 3 + 2] = Math.sin(a) * r;
+        }
+        const geo = new T.BufferGeometry();
+        geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+        geo.setAttribute('color', new T.BufferAttribute(col, 3));
+        const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+        const cx = cv.getContext('2d'), gr = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.15, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.4, 'rgba(200,220,255,0.25)'); gr.addColorStop(1, 'rgba(200,220,255,0)');
+        cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
+        const tex = new T.CanvasTexture(cv); tex.colorSpace = T.SRGBColorSpace;
+        const mat = new T.PointsMaterial({ size: 1.4, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending, sizeAttenuation: true, toneMapped: false });
+        this.flash = { pts: new T.Points(geo, mat), col, N, rate: 0 };
+        this.flash.pts.frustumCulled = false;
+        Wd.add(this.flash.pts);
+      }
       // 게이트 (관중석 아래 입구)
       const black = new T.MeshStandardMaterial({ color: 0x0b0c0f, roughness: 0.6 });
       const gz = 11.25;
@@ -538,6 +559,7 @@
       this.phase = 'fight';
       this.crowd(0.035, 9000, 1.5);
       if (this.mus && this.mus.on) this.musicSet(0, 7000, 0.8);
+      if (this.flash) this.flash.base = 1.2;
     }
 
     // 플레이어 경로(경기장 좌표)를 받아 세상을 옮긴다: 내가 P에 서서 yaw 방향을 보는 것처럼
@@ -604,6 +626,7 @@
       const t = this.t, g = this.g;
       const fade = (v) => (this.el.fade.style.opacity = v);
       this.musicTick();
+      this.flashTick(dt);
       if (this.phase === 'locker') {
         fade(Math.max(0, 1 - t / 0.8));
         // 코치: 숨쉬듯 흔들고 나를 본다
@@ -670,7 +693,7 @@
         const f = this.el.fade;
         f.style.opacity = Math.max(0, 1 - t / 0.7);
         if (t > 0.8) f.style.background = '#000';
-        if (t < 0.1) { this.caption('', ''); this.follow.intensity = 90; }
+        if (t < 0.1) { this.caption('', ''); this.follow.intensity = 90; if (this.flash) { this.flash.base = 14; this.flashBurst(60); } }
         // 경로: 게이트 → 통로 → 계단 → 철망 문 → 내 코너
         const P = [[0, -STAGE_H, 11.2, 0.0], [0, -STAGE_H, this.stairBottom + 0.1, 4.2], [0, 0, this.stairTop - 0.3, 6.0], [0, 0, 3.1, 7.6]];
         let i = 0; while (i < P.length - 2 && t > P[i + 1][3]) i++;
@@ -697,15 +720,15 @@
       }
       if (this.phase === 'cage') {
         const cues = [
-          [0.3, () => { this.musicSet(0, 7000, 2.5); this.caption('', ''); this.speak('여러분, 오늘 밤의 메인 이벤트입니다!', 'ann'); this.caption('MAIN EVENT', 'PFC FIGHT NIGHT'); }],
-          [3.2, () => { this.caption('', ''); this.lower('BLUE', 'M. STEEL', '라이트헤비급 · 18승 3패'); this.speak('블루 코너, 엠 스틸!', 'ann'); this.roar(0.7, 2.2); }],
+          [0.3, () => { this.musicSet(0, 7000, 2.5); if (this.flash) this.flash.base = 8; this.caption('', ''); this.speak('여러분, 오늘 밤의 메인 이벤트입니다!', 'ann'); this.caption('MAIN EVENT', 'PFC FIGHT NIGHT'); }],
+          [3.2, () => { this.caption('', ''); this.lower('BLUE', 'M. STEEL', '라이트헤비급 · 18승 3패'); this.flashBurst(50); this.speak('블루 코너, 엠 스틸!', 'ann'); this.roar(0.7, 2.2); }],
           [6.4, () => { this.lower(null); }],
-          [6.8, () => { this.lower('RED', 'YOU', '라이트헤비급 · 도전자'); this.speak('레드 코너, 도전자!', 'ann'); this.roar(1.0, 3.2); this.crowd(0.25, 9000, 0.4); }],
+          [6.8, () => { this.lower('RED', 'YOU', '라이트헤비급 · 도전자'); this.flashBurst(90); this.speak('레드 코너, 도전자!', 'ann'); this.roar(1.0, 3.2); this.crowd(0.25, 9000, 0.4); }],
           [10.2, () => { this.lower(null); this.crowd(0.1, 9000, 1.5); this.speak('두 선수, 가운데로', 'ref'); this.caption('', '심판: 두 선수 가운데로'); this.oppS.tz = -1.05; }],
           [12.0, () => { this.speak('깨끗하게 싸워. 글러브 터치', 'ref'); this.caption('', '주먹을 앞으로 뻗어 글러브를 맞대세요'); this.touchOpen = true; this.oppReach = 1; }],
           [17.5, () => { if (!this.touched) this.caption('', ''); }],
           [18.0, () => { this.touchOpen = false; this.oppReach = 0; this.oppS.tz = -1.4; this.caption('', ''); this.speak('준비', 'ref'); }],
-          [19.2, () => { this.caption('FIGHT!', ''); this.speak('파이트!', 'ref'); this.bell(1); this.roar(1, 3); this.refFight = 1; }],
+          [19.2, () => { this.caption('FIGHT!', ''); this.speak('파이트!', 'ref'); this.bell(1); this.roar(1, 3); this.refFight = 1; this.flashBurst(70); }],
           [20.4, () => { this.finish(false); }],
         ];
         while (this.cue < cues.length && t >= cues[this.cue][0]) { cues[this.cue][1](); this.cue++; }
@@ -727,6 +750,20 @@
     }
 
     // 경기 중 심판은 케이지 가장자리에서 둘을 지켜본다
+    // 플래시: rate = 초당 번쩍이는 수
+    flashTick(dt) {
+      const f = this.flash; if (!f) return;
+      const c = f.col, dec = Math.exp(-dt * 22);
+      let any = false;
+      for (let i = 0; i < c.length; i++) { c[i] *= dec; if (c[i] > 0.01) any = true; }
+      let n = f.rate * dt; f.acc = (f.acc || 0) + n; n = Math.floor(f.acc); f.acc -= n;
+      for (let j = 0; j < n; j++) { const i = (Math.random() * f.N) | 0; c[i * 3] = c[i * 3 + 1] = 2.2; c[i * 3 + 2] = 2.4; any = true; }
+      f.pts.geometry.attributes.color.needsUpdate = true;
+      f.pts.visible = any;
+      f.rate = Math.max(f.base || 0, f.rate - dt * 25);
+    }
+    flashBurst(r) { if (this.flash) this.flash.rate = Math.max(this.flash.rate, r); }
+
     // 경기 중 내 코너 코치의 외침: 손이 내려가 있거나, 오래 안 치거나, 뻗은 손을 안 거두거나, 연타가 들어가면
     corner(limbs, t, hits) {
       const g = this.g, c = this.cs || (this.cs = { say: t + 6000, low: 0, idle: t, ext: 0, streak: [], prevT: t });
@@ -760,6 +797,7 @@
       this.koS = { t: 0, cue: 0 };
       this.bell(3);
       this.roar(1.2, 4);
+      this.flashBurst(140);
       this.crowd(0.3, 9000, 0.3);
     }
     koUpdate(dt) {
@@ -776,6 +814,7 @@
     }
     referee(dt, tt) {
       const r = this.ref.g, g = this.g;
+      this.flashTick(dt);
       if (this.koS) {
         this.koUpdate(dt);
         if (this.koS) {

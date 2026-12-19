@@ -588,7 +588,7 @@
         this.ui.ko(true);
         this.cheer(1);
         if (this.pre) this.pre.onKO();
-      } else if (k > 0.6) this.cheer(k * 0.6);
+      } else if (k > 0.6) { this.cheer(k * 0.6); if (this.pre) this.pre.flashBurst(30 * k); }
       this.ui.stats(st);
     }
 
