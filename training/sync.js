@@ -28,6 +28,8 @@ function runCase(c, oppDist, out) {
     for (const e of r.events) {
       com.noteStrike(e);
       if (strike && e.side === c.side && f.t >= c.impact - 150 && f.t <= c.impact + 330) recog = recog || e.type;
+      // 게임처럼: 경로로 이름을 짐작한 타격은 0.22초 안에 인식이 오면 그 이름으로 바뀐다
+      if (landed && landed.guessed && !landed.renamed && e.side === landed.side && (e.type.endsWith('kick') || e.type === 'knee') === !landed.arm && f.t - landed.t <= 220) { landed = Object.assign({}, landed, { type: e.type, renamed: true }); }
     }
     const o = map.update(f.lm, f.world, f.t);
     if (!o) continue;
@@ -75,7 +77,8 @@ if (require.main === module) {
     const s = (st[it.s.label] = st[it.s.label] || { n: 0, far: 0, near: 0, recog: 0, name: 0, zone: {} });
     s.n++;
     if (far.landed) s.far++;
-    if (near.landed) { s.near++; if (near.landed.type === far.type) s.name++; }
+    const same = (a, b) => a === b || (a || '').replace('jab', 'straight') === (b || '').replace('jab', 'straight'); // 잽은 앞손 스트레이트
+    if (near.landed) { s.near++; if (same(near.landed.type, far.type)) s.name++; }
     if (far.recog === far.type) s.recog++;
   }
   let qn = 0, qbad = 0;

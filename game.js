@@ -509,6 +509,7 @@
       const r = this.detector.update(lm, world, t);
       for (const e of r.events) {
         this.combat.noteStrike(e);
+        this.renameHit(e);
         this.ui.move(`${SIDE[e.side]}${e.type === 'knee' ? '무릎' : e.type === 'elbow' ? '팔꿈치' : e.type.endsWith('kick') ? '발' : '손'} ${root.MoveDetector.LABELS[e.type]}`);
       }
       this.ui.states(r.state);
@@ -526,6 +527,27 @@
       this.targets = o;
     }
 
+    // 맞은 자리에 대미지와 기술 이름을 띄운다. 이름을 경로로 짐작한 타격은 인식 결과가 곧(0.22초 안에) 오면 그 이름으로 바꿔 띄운다
+    hitText(h) {
+      const show = (hh) => {
+        this.ui.hit({ damage: hh.damage, zone: hh.zoneLabel, type: hh.open ? '손바닥' : hh.type ? root.MoveDetector.LABELS[hh.type] : null, speed: hh.speed, screen: hh.screen });
+        if (hh.type && hh.guessed) this.ui.move(`${SIDE[hh.side]}${hh.arm ? '손' : '발'} ${root.MoveDetector.LABELS[hh.type]}`);
+      };
+      const hh = Object.assign({}, h, { screen: this.project(h.point) });
+      if (!h.guessed) { show(hh); return; }
+      if (this.pendName) { clearTimeout(this.pendName.timer); show(this.pendName.h); }
+      const pn = (this.pendName = { h: hh, show, timer: setTimeout(() => { if (this.pendName === pn) { this.pendName = null; show(hh); } }, 220) });
+    }
+    renameHit(e) {
+      const pn = this.pendName;
+      if (!pn) return;
+      const leg = e.type.endsWith('kick') || e.type === 'knee';
+      if (pn.h.side !== e.side || pn.h.arm === leg) return;
+      clearTimeout(pn.timer);
+      this.pendName = null;
+      pn.h.type = e.type; pn.h.guessed = false;
+      pn.show(pn.h);
+    }
     onHit(h) {
       const st = this.stats;
       st.hits++;
@@ -549,7 +571,7 @@
       this.rig.flash[part] = 0.35 * k; // 맞은 자리가 살짝 붉어지는 정도만
       this.shake = Math.max(this.shake, 0.006 + 0.022 * k);
       this.hitStop = Math.max(this.hitStop, k > 0.35 ? 0.03 + 0.07 * k : 0);
-      if (light) { this.thud(k, h.zone); this.ui.health(this.combat.health / this.combat.maxHealth); this.ui.hit({ damage: h.damage, zone: h.zoneLabel, type: h.type ? root.MoveDetector.LABELS[h.type] : null, speed: h.speed, screen: this.project(h.point) }); this.ui.stats(st); return; }
+      if (light) { this.thud(k, h.zone); this.ui.health(this.combat.health / this.combat.maxHealth); this.hitText(h); this.ui.stats(st); return; }
       this.fovKick = Math.max(this.fovKick || 0, 2.2 * k);
       // 세게 맞으면 한 발 물러난다
       this.foot.back = Math.min(0.28, this.foot.back + 0.2 * k * (h.zone === 'leg' ? 0.3 : 1));
@@ -557,8 +579,7 @@
       this.spray(h.point, vx / n, vy / n, vz / n, k, h.zone);
       this.thud(k, h.zone);
       this.ui.health(this.combat.health / this.combat.maxHealth);
-      this.ui.hit({ damage: h.damage, zone: h.zoneLabel, type: h.open ? '손바닥' : h.type ? root.MoveDetector.LABELS[h.type] : null, speed: h.speed, screen: this.project(h.point) });
-      if (h.type && h.guessed) this.ui.move(`${SIDE[h.side]}${h.arm ? '손' : '발'} ${root.MoveDetector.LABELS[h.type]}`);
+      this.hitText(h);
       if (h.ko) {
         st.ko++;
         this.koT = 0;
