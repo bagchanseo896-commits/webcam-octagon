@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const JOINT_REACH = 0.1; // 관절 중심에서 팔꿈치·무릎 끝까지 (m)
+  const JOINT_REACH = 0.16; // 관절 중심에서 팔꿈치·무릎 끝까지 (m)
   const LIMB_R = { arm: 0.065, leg: 0.09 }; // 글러브·발 크기 (반지름, m)
 
   class Combat {
@@ -175,7 +175,7 @@
             if (dt > 0) speed = Math.max(speed, Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y, tr[i].z - tr[i - 1].z) / dt);
           }
           speed = Math.min(speed, 9);
-          if (speed < this.minSpeed) continue;
+          if (speed < (l.arm ? this.minSpeed : 1.1)) continue; // 무릎은 발보다 움직이는 거리가 짧아 속도가 낮게 잡힌다 (니킥으로 인식된 것만 여기 온다)
           // 지나온 궤적 중 어느 부위에든 가장 가까이 간 지점으로 판정한다 (엘보는 옆으로 휘둘러 지나가므로 가장 깊은 지점이 아니다).
           // 관절 중심보다 팔꿈치·무릎 끝이 JOINT_REACH만큼 더 나가 있고, 보정을 켜면 더 밀어 준다.
           const a = this.assist, lr = (l.arm ? LIMB_R.arm : LIMB_R.leg) + 0.03;

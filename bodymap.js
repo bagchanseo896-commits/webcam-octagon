@@ -317,7 +317,9 @@
           const pl0 = this.out && this.out.limbs[key];
           const act = Math.min(Math.max(((pl0 ? pl0.speed : 0) - 0.8) / 1.6, 0), 1);
           this.act = this.act || {};
-          this.act[key] = Math.max(act, (this.act[key] || 0) - dt / 0.3); // 움직임이 멎은 뒤 0.3초에 걸쳐 풀린다
+          // 움직임이 멎은 뒤 0.3초에 걸쳐 풀린다. 올라갈 때도 한 번에 뛰지 않게 한다 (천천히 내민 손이 갑자기 앞으로 튀어나가지 않게)
+          const a0 = this.act[key] || 0, RISE = +(ENVB.AR || 0.06);
+          this.act[key] = Math.max(Math.min(act, a0 + dt / RISE), a0 - dt / 0.3);
           dB = lerp(this.depthBlend, 0.9, this.act[key]);
         }
         let bz = pa.z + lift(pa, pb, l1, dB, key + '1');
