@@ -802,12 +802,23 @@
           m.pole.addScaledVector(dv, -m.pole.dot(dv));
           if (m.pole.lengthSq() < 1e-6) m.pole.set(0, -1, 0).addScaledVector(dv, dv.y);
           m.pole.normalize();
-          const ax = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), hh = Math.sqrt(Math.max(0, L1 * L1 - ax * ax));
-          m.mid.copy(m.root).addScaledVector(dv, ax).addScaledVector(m.pole, hh);
-          // 어깨 끝은 절대 화면 안에 나오지 않게 한다: 눈보다 20cm 넘게 앞에 있으면 그만큼 뒤로 물리고 위팔이 그 사이를 잇는다
-          // (팔을 멀리 뻗으면 어깨가 따라 나가는데, 1인칭에서는 잘린 어깨 끝이 떠 보이는 것보다 위팔이 조금 길어 보이는 편이 자연스럽다)
+          // 어깨 끝은 절대 화면 안에 나오지 않게 한다: 눈보다 8cm 넘게 앞에 있으면 그만큼 뒤로 물리고 위팔이 그 사이를 잇는다
           const sa = this.tmpC.subVectors(m.root, cam.position).dot(this.nearClip.normal);
-          if (sa > 0.08) m.root.addScaledVector(this.nearClip.normal, 0.08 - sa);
+          if (sa > 0.08) {
+            m.root.addScaledVector(this.nearClip.normal, 0.08 - sa);
+            dv.subVectors(m.pos, m.root); dist = dv.length() || 1e-4; dv.multiplyScalar(1 / dist);
+            m.pole.addScaledVector(dv, -m.pole.dot(dv)); if (m.pole.lengthSq() < 1e-6) m.pole.set(0, -1, 0).addScaledVector(dv, dv.y); m.pole.normalize();
+          }
+          // 팔꿈치 각도는 실제로 잰 각도를 지킨다: 어깨가 뒤로 물려 손까지 거리가 멀어졌으면 (화면 밖으로 잘리는) 위팔을 늘려서 맞춘다.
+          // 이렇게 안 하면 가드처럼 손이 얼굴 앞에 있을 때 팔꿈치가 펴진 채로 보인다
+          let L1v = L1;
+          if (m.has2 && this.bendTrack !== false) {
+            const b = m.bend, sb = L2 * Math.sin(b), q = dist * dist - sb * sb;
+            if (q > 0) L1v = Math.min(0.75, Math.max(0.12, L2 * Math.cos(b) + Math.sqrt(q)));
+          }
+          if (dist > L1v + L2 - 0.005) L1v = dist - L2 + 0.005;
+          const ax = (L1v * L1v - L2 * L2 + dist * dist) / (2 * dist), hh = Math.sqrt(Math.max(0, L1v * L1v - ax * ax));
+          m.mid.copy(m.root).addScaledVector(dv, ax).addScaledVector(m.pole, hh);
           m.capE.position.copy(m.mid);
           m.capS.position.copy(m.root);
           // 팔꿈치가 눈 가까이 있으면 위팔은 거의 다 잘려 조각만 남는다: 그럴 때는 위팔을 아예 그리지 않는다
