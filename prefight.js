@@ -594,6 +594,21 @@
     }
 
     // 라커룸: 미트를 친다
+    // 지금 코치가 부른 미트의 위치 (없으면 null)
+    calledPad() {
+      if (this.phase !== 'locker' || !this.drill || !this.drill.seq) return null;
+      const want = this.drill.seq[this.drill.i];
+      const pd = this.pads && this.pads.find((q) => q.k === want);
+      return pd ? pd.m.position : null;
+    }
+    // 주먹 발동 판정에서 주먹이 나왔다: 부른 미트에 맞은 것으로 친다
+    trigPunch(side, t) {
+      const rh = this.recHook || (this.recHook = { left: -1e9, right: -1e9 });
+      rh[side] = t;
+      if (this.phase !== 'locker' || !this.drill || !this.drill.seq) return;
+      const want = this.drill.seq[this.drill.i], pd = this.pads && this.pads.find((q) => q.k === want);
+      if (pd) pd.near = { side, t };
+    }
     onLimbs(limbs, t, events) {
       const rh = this.recHook || (this.recHook = { left: -1e9, right: -1e9 });
       if (events) for (const e of events) if (!/kick|knee|elbow/.test(e.type)) rh[e.side] = t; // 인식된 주먹 (종류 무관)

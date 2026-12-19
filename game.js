@@ -550,9 +550,15 @@
       this.ui.states(r.state);
       const o = this.mapper.update(lm, world, t, hands);
       if (!o) return;
+      this.armDirTick(world, lm, t);
       const fighting = this.koT < 0 && this.calT < 0 && !(this.pre && this.pre.active);
       if (this.ptrig && this.punchOn !== false) {
-        for (const e of this.ptrig.update(lm, world, t)) if (fighting) this.punchEvent(e, o, t);
+        const locker = !!(this.pre && this.pre.active && this.pre.phase === 'locker');
+        for (const e of this.ptrig.update(lm, world, t)) {
+          if (fighting || locker) this.punchEvent(e, o, t);
+          if (locker && e.type === 'punch' && this.pre.trigPunch) this.pre.trigPunch(e.side, t); // 라커룸 미트도 같은 주먹 판정으로 받는다
+        }
+        if (!fighting) for (const sd of ['left', 'right']) { const p = this.pm[sd]; if (p && (!locker || t - p.t0 > p.dur + 260)) this.pm[sd] = null; }
       }
       if (this.ui.reach) this.ui.reach(o.limbs.leftHand && o.limbs.leftHand.reach, o.limbs.rightHand && o.limbs.rightHand.reach, this.mapper.camDist, this.mapper.distSource);
       this.combat.addJoints(o.limbs);
@@ -574,6 +580,75 @@
         if (this.pre && this.pre.phase === 'fight') this.pre.breathe(o.limbs, t);
       } else if (this.koT >= 0 && this.pre && this.pre.phase === 'fight') this.pre.corner(o.limbs, t, []); // KO 뒤 두 손 들기
       this.targets = o;
+    }
+
+    // ---------- 팔 방향 (Boxing Bob 방식) ----------
+    // 1인칭 팔은 손 위치를 따라가지 않고, 웹캠이 본 위팔·아래팔의 '방향'만 가져와 게임 팔(길이 고정)에 붙인다.
+    // 웹캠이 잘 못 재는 앞뒤 거리 대신 관절 방향을 쓰니 팔꿈치가 실제처럼 굽고, 어깨에서 이어진 내 팔처럼 보인다.
+    armDirTick(world, lm, t) {
+      if (!world || !lm) return;
+      const OE = root.BodyMapper.OneEuro;
+      this.adir = this.adir || {};
+      const dt = this.adirT ? Math.max(0.001, Math.min(0.1, (t - this.adirT) / 1000)) : 0.033;
+      this.adirT = t;
+      const vis = (i) => (lm[i].visibility === undefined ? 1 : lm[i].visibility);
+      const ZB = this.armZBoost || 1.35; // 웹캠은 앞뒤 성분을 작게 읽는다: 앞뒤 방향을 조금 키운다
+      const dirOf = (a, b) => {
+        let x = -(world[b].x - world[a].x), y = -(world[b].y - world[a].y), z = (world[b].z - world[a].z) * ZB;
+        const n = Math.hypot(x, y, z) || 1;
+        return [x / n, y / n, z / n];
+      };
+      for (const [side, S, E, W] of [['left', 11, 13, 15], ['right', 12, 14, 16]]) {
+        const a = this.adir[side] || (this.adir[side] = { ok: false, fu: [0, 1, 2].map(() => new OE(1, 4)), ff: [0, 1, 2].map(() => new OE(1.2, 5)), up: [0, -1, 0], fo: [0, 0.4, -0.9], lost: 0 });
+        const ok = vis(S) > 0.5 && vis(E) > 0.12 && vis(W) > 0.12;
+        if (!ok) { a.lost += dt; if (a.lost > 0.6) a.ok = false; continue; }
+        a.lost = 0;
+        const u = dirOf(S, E), f = dirOf(E, W);
+        const fu = u.map((v, i) => a.fu[i].filter(v, dt)), fo = f.map((v, i) => a.ff[i].filter(v, dt));
+        const nu = Math.hypot(...fu) || 1, nf = Math.hypot(...fo) || 1;
+        // 가만히 있을 때의 잔떨림은 버린다: 방향이 약 3도(팔 끝에서 1.5cm) 넘게 바뀔 때만 그 넘는 만큼 따라간다
+        const hold = (cur, nv) => {
+          const dd = Math.hypot(nv[0] - cur[0], nv[1] - cur[1], nv[2] - cur[2]), DB = this.armDead === undefined ? 0.055 : this.armDead;
+          if (!a.ok || dd <= DB) return a.ok ? cur : nv;
+          const k = (dd - DB) / dd, r = cur.map((v, i) => v + (nv[i] - v) * k), n = Math.hypot(...r) || 1;
+          return r.map((v) => v / n);
+        };
+        a.up = hold(a.up, fu.map((v) => v / nu)); a.fo = hold(a.fo, fo.map((v) => v / nf));
+        a.ok = true;
+      }
+    }
+    // 방향으로 그린 팔: 어깨(몸에 붙은 고정 위치) -> 팔꿈치 -> 손. 주먹이 날아가는 중이면 손을 목표로 보내고 팔꿈치는 두 마디 IK로 푼다
+    armByDir(m, l, ad, o, follow) {
+      const T = this.T, sx = l.side === 'left' ? -1 : 1;
+      const hd = o ? o.head : { x: 0, y: 0, z: 0 };
+      const hz = this.moveMode !== 'step' ? Math.max(-0.1, Math.min(0.25, hd.z)) : hd.z;
+      const S = this.tmpS || (this.tmpS = new T.Vector3());
+      S.set(hd.x + sx * 0.19, EYE + hd.y - 0.24, hz + 0.1); // 어깨는 눈보다 24cm 아래, 10cm 뒤 (화면 밖)
+      const E = this.tmpE || (this.tmpE = new T.Vector3()), H = this.tmpH || (this.tmpH = new T.Vector3());
+      E.set(S.x + ad.up[0] * m.L1, S.y + ad.up[1] * m.L1, S.z + ad.up[2] * m.L1);
+      H.set(E.x + ad.fo[0] * m.L2, E.y + ad.fo[1] * m.L2, E.z + ad.fo[2] * m.L2);
+      const pm = this.punchOn !== false && this.pm[l.side];
+      if (pm || this.koT < 0) {
+        let hp = { x: H.x, y: H.y - EYE, z: H.z };
+        if (pm) hp = this.punchPos(l.side, hp);
+        // 상대 몸을 뚫지 않는다
+        if (this.koT < 0 && !(this.pre && this.pre.active)) for (const z of this.combat.zones()) {
+          const d2 = (hp.x - z.x) ** 2 + (hp.y - z.y) ** 2, R = z.r * 0.8 + 0.05;
+          if (d2 < R * R) hp.z = Math.max(hp.z, z.z + Math.sqrt(R * R - d2));
+        }
+        H.set(hp.x, hp.y + EYE, hp.z);
+        // 손이 움직였으면 팔꿈치를 다시 푼다 (팔꿈치는 원래 방향 쪽으로 꺾인다)
+        const dv = this.tmpA.subVectors(H, S); let dist = dv.length() || 1e-4; dv.multiplyScalar(1 / dist);
+        const maxR = (m.L1 + m.L2) * 0.995;
+        if (dist > maxR) { H.copy(S).addScaledVector(dv, maxR); dist = maxR; }
+        const pole = this.tmpB.subVectors(E, S); pole.addScaledVector(dv, -pole.dot(dv));
+        if (pole.lengthSq() < 1e-6) pole.set(sx, -1, 0).addScaledVector(dv, -dv.y);
+        pole.normalize();
+        const ax = (m.L1 * m.L1 - m.L2 * m.L2 + dist * dist) / (2 * dist), hh = Math.sqrt(Math.max(0, m.L1 * m.L1 - ax * ax));
+        E.copy(S).addScaledVector(dv, ax).addScaledVector(pole, hh);
+      }
+      if (!m.hasD) { m.root.copy(S); m.mid.copy(E); m.pos.copy(H); m.hasD = true; }
+      else { m.root.lerp(S, follow); m.mid.lerp(E, follow); m.pos.lerp(H, follow); }
     }
 
     // ---------- 주먹 발동 (Boxing Bob 방식) ----------
@@ -603,11 +678,13 @@
       mv.X *= Math.exp(-dt / 0.9);
       let vz = 0, vx = 0; // vz > 0 = 앞으로
       if (mv.X > 0.8 && this.combat.oppDist > 0.5) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
-      // 걸음: 0.6초 안에 12cm 넘게 앞뒤로 옮기면 한 걸음(35cm)을 간다. 천천히 쏠리는 값(몸을 틀 때 생기는 거리 오차)은 무시한다
+      // 걸음: 0.6초 안에 15cm 넘게 앞뒤로 옮기면 한 걸음(35cm)을 간다. 천천히 쏠리는 값(몸을 틀 때 생기는 거리 오차)은 무시한다
       const rz = o ? o.head.z : 0, now = this.tNow || 0;
       mv.zh = (mv.zh || []).filter((h) => now - h.t <= 600); mv.zh.push({ t: now, z: rz });
       const dzs = rz - mv.zh[0].z;
-      if (Math.abs(dzs) > 0.12 && now - (mv.lastStep || -1e9) > 700) { mv.lastStep = now; mv.step = (mv.step || 0) - Math.sign(dzs) * 0.35; mv.zh = []; }
+      const punching = ['left', 'right'].some((sd) => this.pm[sd] && now - this.pm[sd].t0 < 500); // 주먹 칠 때 머리가 앞으로 쏠리는 건 걸음이 아니다
+      if (punching) mv.zh = [{ t: now, z: rz }];
+      if (!punching && Math.abs(dzs) > 0.15 && now - (mv.lastStep || -1e9) > 700) { mv.lastStep = now; mv.step = (mv.step || 0) - Math.sign(dzs) * 0.35; mv.zh = []; }
       if (mv.step) { const sv = Math.sign(mv.step) * Math.min(0.9, Math.abs(mv.step) * 4 + 0.2); vz += sv; mv.step -= sv * dt; if (Math.abs(mv.step) < 0.01) mv.step = 0; }
       const hx = o ? o.head.x : 0, sx = Math.abs(hx) > 0.13 ? Math.sign(hx) : 0;
       mv.holdX = sx && sx === mv.sx ? mv.holdX + dt : 0; mv.sx = sx;
@@ -624,6 +701,8 @@
     }
     // 주먹의 목표 지점 (상대 얼굴이나 몸통 표면을 살짝 지나는 곳)
     punchTarget(p) {
+      const pad = this.pre && this.pre.active && this.pre.calledPad && this.pre.calledPad();
+      if (pad) return { x: pad.x, y: pad.y - EYE, z: pad.z + 0.03, zone: { name: 'pad', label: '미트', mult: 1 } };
       const zs = this.combat.zones();
       const z = p.height === 'body' ? zs[1] : zs[0];
       const sx = p.side === 'left' ? -1 : 1;
@@ -873,7 +952,7 @@
         const show = !!(l && l.visible && (l.arm || l.pos.y > -EYE + 0.3));
         m.end.visible = m.seg.visible = m.seg2.visible = m.joint.visible = show;
         if (m.capE) m.capE.visible = m.capS.visible = show;
-        if (!show) { m.has = false; if (m.hand) m.hand.g.visible = false; if (m.cut) m.cut.visible = false; continue; }
+        if (!show) { m.has = false; m.hasD = false; if (m.hand) m.hand.g.visible = false; if (m.cut) m.cut.visible = false; continue; }
         const lp0 = l.arm && this.punchOn !== false && this.pm[l.side] ? this.punchPos(l.side, l.pos) : l.pos;
         const tp = this.tmpV.set(lp0.x, lp0.y + EYE, lp0.z);
         // 글러브와 발은 상대 몸을 뚫고 들어가지 않는다: 닿은 자리에서 멈춘다
@@ -884,16 +963,24 @@
             if (d2 < R * R) tp.z = Math.max(tp.z, z.z + Math.sqrt(R * R - d2));
           }
         }
+        const adir = l.arm && this.armMode !== 'old' && this.adir && this.adir[l.side], adirOk = !!(adir && adir.ok && m.hasD);
+        if (adirOk) { /* 방향으로 그리는 팔은 아래 armByDir에서 위치를 정한다 */ } else {
         if (!m.has) m.pos.copy(tp); else m.pos.lerp(tp, follow);
         const tm = this.tmpV.set(l.mid.x, l.mid.y + EYE, l.mid.z);
         if (!m.has) m.mid.copy(tm); else m.mid.lerp(tm, follow);
         const tr = this.tmpV.set(l.root.x, l.root.y + EYE, l.root.z);
         if (!m.has) m.root.copy(tr); else m.root.lerp(tr, follow);
+        }
         m.has = true;
         // 어깨-팔꿈치-손목(골반-무릎-발목)을 따로 그려서 관절이 꺾이는 게 보이게 한다
         // 접히는 방향: 팔꿈치(무릎)가 어깨-손목 직선에서 벗어난 쪽의 반대가 안쪽
         const bend = this.tmpV.copy(m.root).add(m.pos).multiplyScalar(0.5).sub(m.mid);
-        if (l.arm) {
+        if (l.arm && adir && adir.ok) {
+          this.armByDir(m, l, adir, o, follow);
+          m.capE.position.copy(m.mid);
+          m.capS.position.copy(m.root);
+        } else if (l.arm) {
+          m.hasD = false;
           // 팔은 길이가 변하지 않는 두 마디로 맞춘다 (늘어나거나 끊겨 보이지 않게).
           // 손 위치는 그대로 두고, 팔꿈치는 추적된 팔꿈치가 있는 쪽으로 꺾는다. 팔 길이보다 멀리 뻗으면 어깨가 따라 나간다.
           const L1 = m.L1, L2 = m.L2, dv = this.tmpA.subVectors(m.pos, m.root);
@@ -938,9 +1025,12 @@
           m.mid.copy(m.root).addScaledVector(dv, ax).addScaledVector(m.pole, hh);
           m.capE.position.copy(m.mid);
           m.capS.position.copy(m.root);
+        }
+        if (l.arm) {
           // 팔꿈치가 눈 가까이 있으면 위팔은 거의 다 잘려 조각만 남는다: 그럴 때는 위팔을 아예 그리지 않는다
           const ahead = this.tmpC.subVectors(m.mid, cam.position).dot(this.nearClip.normal);
-          m.seg2.visible = m.capS.visible = ahead > NC + 0.1;
+          m.seg2.visible = ahead > NC + 0.1;
+          m.capS.visible = m.seg2.visible && !m.hasD; // 방향으로 그린 팔은 어깨가 화면 바로 밑이라 어깨 끝을 그리지 않는다
           m.capE.visible = ahead > NC + 0.02;
           // 위팔이 잘리는 면에 단면을 놓는다
           m.cut.visible = false;
