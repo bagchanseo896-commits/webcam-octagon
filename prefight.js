@@ -862,6 +862,7 @@
     // KO: 심판이 뛰어들어 경기를 멈추고, 종이 울리고, 아나운서가 승자를 부른다
     onKO() {
       this.koS = { t: 0, cue: 0 };
+      if (this.cs) this.cs.cheered = false;
       this.bell(3);
       this.roar(1.2, 4);
       this.flashBurst(140);
