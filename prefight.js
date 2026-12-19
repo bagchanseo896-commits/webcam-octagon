@@ -622,7 +622,7 @@
       if (this.phase === 'cage' && this.touchOpen && !this.touched) {
         for (const key of ['leftHand', 'rightHand']) {
           const l = limbs[key];
-          if (l && l.visible && l.pos.z < -0.42 && Math.abs(l.pos.x) < 0.35 && l.pos.y > -0.55) { this.touched = true; this.padPop(0.3); this.caption('글러브 터치', ''); this.roar(0.6, 1.5); break; }
+          if (l && l.visible && l.pos.z < -0.42 && Math.abs(l.pos.x) < 0.35 && l.pos.y > -0.55) { this.touched = true; this.padPop(0.3); this.caption('글러브 터치', ''); this.roar(0.6, 1.5); setTimeout(() => { this.oppReach = 0; }, 700); if (this.t < 16.6) this.t = 16.6; break; }
         }
       }
     }
