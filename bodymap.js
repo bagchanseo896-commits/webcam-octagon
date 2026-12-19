@@ -286,9 +286,9 @@
           out.limbs[key] = Object.assign({}, held.limb, { vel: { x: 0, y: 0, z: 0 }, speed: 0, heldOver: true });
           continue;
         }
-        this.signS = this.signS || {}; this.sx = this.sx || {}; this.handAx = this.handAx || {};
+        this.signS = this.signS || {}; this.sx = this.sx || {}; this.handAx = this.handAx || {}; this.bendF = this.bendF || {};
         const ENVB = typeof process !== 'undefined' && process.env ? process.env : {};
-        const SPIKE_ON = ENVB.SPK !== '0', SIGN_ON = ENVB.SG !== '0', SIGN_TAU = +(ENVB.SGT || 0.07), SIGN_HI = +(ENVB.SGH || 0.08), SIGN_LO = +(ENVB.SGL || 0.04);
+        const BEND_C = +(ENVB.BC || 2.5), BEND_B = +(ENVB.BB || 0.6), SPIKE_ON = ENVB.SPK !== '0', SIGN_ON = ENVB.SG !== '0', SIGN_TAU = +(ENVB.SGT || 0.07), SIGN_HI = +(ENVB.SGH || 0.08), SIGN_LO = +(ENVB.SGL || 0.04);
         const typ = L.arm ? [0.29 * sizeK, 0.26 * sizeK] : [0.44 * sizeK, 0.43 * sizeK];
         const pa = world[L.a], pb = world[L.b], pc = world[L.c];
         const l1 = this.limbLen(key, 1, d3(pa, pb), typ[0]);
@@ -401,6 +401,13 @@
           ? { x: (end.x - headF.x) / lastSpread, y: end.y - headF.y + 0.17 * sizeK, z: zz }
           : { x: end.x - headF.x * 0.3, y: end.y + 0.72 * sizeK, z: zz };
         const limb = { pos: end, mid, root: rootPos, vel, speed: Math.hypot(vel.x, vel.y, vel.z), visible, side: L.side, arm: L.arm, phys, reach };
+        // 관절이 실제로 접힌 각도 (팔꿈치·무릎): 위치와 따로 재서 넘긴다. 게임 속 위치는 앞뒤를 키우므로 위치만으로 각도를 구하면 틀어진다
+        {
+          const u = [pa.x - pb.x, pa.y - pb.y, pa.z - bz], v = [pc.x - pb.x, pc.y - pb.y, cz - bz];
+          const cs = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (Math.hypot(u[0], u[1], u[2]) * Math.hypot(v[0], v[1], v[2]) || 1);
+          const bf = this.bendF[key] || (this.bendF[key] = new OneEuro(BEND_C, BEND_B));
+          limb.bend = bf.filter(Math.acos(Math.max(-1, Math.min(1, cs))), dt); // 라디안: π면 쭉 편 것
+        }
         if (L.arm) {
           this.mapHand(key, limb, hands && hands[L.side], t, dt);
           // 손목 꺾임과 손등 방향: 손가락 추적이 있으면 그 값으로, 없으면 몸 추적의 검지·새끼손가락 점으로 구한다

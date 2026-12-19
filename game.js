@@ -254,8 +254,9 @@
         const pa = geo.upperarm.attributes.position;
         for (let i = 0; i < pa.count; i++) {
           const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i), r = Math.hypot(x, z), rm = 0.072;
-          if (y < 0.16 && r > rm) pa.setXYZ(i, (x * rm) / r, Math.max(y, -0.03), (z * rm) / r);
-          else if (y < -0.03) pa.setY(i, -0.03);
+          const lim = y < 0.04 ? 0.05 : rm; // 어깨 끝은 둥근 어깨 살(capS) 안으로 들어가게 오므린다
+          if (y < 0.16 && r > lim) pa.setXYZ(i, (x * lim) / r, Math.max(y, 0), (z * lim) / r);
+          else if (y < 0) pa.setY(i, 0);
         }
         pa.needsUpdate = true;
       }
@@ -289,7 +290,7 @@
       for (const key of ['leftHand', 'rightHand']) {
         const m = this.me[key];
         m.capE = new T.Mesh(capGeo, capMatS); m.capS = new T.Mesh(capGeo, capMatS);
-        m.capE.scale.setScalar(0.046); m.capS.scale.set(0.062, 0.075, 0.062);
+        m.capE.scale.setScalar(0.046); m.capS.scale.set(0.078, 0.082, 0.078);
         for (const c of [m.capE, m.capS]) { c.visible = false; c.castShadow = true; c.frustumCulled = false; this.scene.add(c); }
         // 위팔이 잘린 자리를 막는 살색 단면 (속이 빈 조각으로 보이지 않게)
         m.cut = new T.Mesh(new T.CircleGeometry(1, 24), new T.MeshBasicMaterial({ color: new T.Color(0.33, 0.21, 0.16), side: T.DoubleSide }));
@@ -716,6 +717,17 @@
           let dist = dv.length() || 1e-4;
           dv.multiplyScalar(1 / dist);
           const maxR = (L1 + L2) * 0.985, minR = Math.abs(L1 - L2) + 0.03;
+          if (l.bend !== undefined && this.bendTrack !== false) {
+            // 팔꿈치가 접힌 각도는 따로 잰 실제 각도를 따른다: 손은 제자리에 두고, 그 각도가 되도록 (화면 밖의) 어깨를 옮긴다.
+            // 게임 속 손 위치는 앞뒤를 키운 값이라, 위치만으로 맞추면 가드한 팔이 펴져 보이거나 뻗은 팔이 굽어 보인다
+            m.bend = m.has2 ? m.bend + (l.bend - m.bend) * follow : l.bend; m.has2 = true;
+            const want = Math.min(maxR, Math.max(minR, Math.sqrt(Math.max(0, L1 * L1 + L2 * L2 - 2 * L1 * L2 * Math.cos(m.bend)))));
+            let nd = dist + Math.min(0.5, Math.max(-0.5, want - dist));
+            // 어깨는 화면 안으로 들어오지 않게 한다 (눈보다 22cm 넘게 앞으로 나가지 않는다)
+            const nrm = this.nearClip.normal, along = dv.dot(nrm);
+            if (along > 0.05) nd = Math.max(nd, (this.tmpC.subVectors(m.pos, cam.position).dot(nrm) - 0.22) / along);
+            m.root.copy(m.pos).addScaledVector(dv, -nd); dist = nd;
+          }
           if (dist > maxR) { m.root.copy(m.pos).addScaledVector(dv, -maxR); dist = maxR; }
           else if (dist < minR) { m.root.copy(m.pos).addScaledVector(dv, -minR); dist = minR; }
           const pole = this.tmpB.subVectors(m.mid, m.root);
