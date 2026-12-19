@@ -27,6 +27,7 @@ function measure(count, seed0, assist) {
     const det = new MoveDetector({ stance: c.stance, aspect: c.aspect });
     const map = new BodyMapper({ aspect: c.aspect, assist, screenReach: process.env.SR === undefined ? undefined : +process.env.SR });
     const com = new Combat({ assist });
+    if (process.env.OD) com.oppDist = +process.env.OD; // 상대와의 거리 (m)
     const isStrike = !!c.expect, kick = kind.endsWith('kick');
     const key = c.side + (kick ? 'Foot' : 'Hand');
     let landed = false, anyHit = false, zone = null;
@@ -67,7 +68,9 @@ function measure(count, seed0, assist) {
       com.applyAssist(o.limbs, f.t);
       for (const h of com.update(o.limbs, f.t)) {
         anyHit = true;
-        if (h.limb === key) { landed = true; zone = zone || h.zone; }
+        // 엘보·니킥은 팔꿈치·무릎으로 맞으므로 같은 쪽 팔(다리)의 관절 적중도 센다
+        const jk = c.side + (kick || kind === 'knee' ? 'Knee' : 'Elbow');
+        if (h.limb === key || ((kind === 'elbow' || kind === 'knee') && h.limb === jk)) { landed = true; zone = zone || h.zone; }
       }
     }
     if (isStrike) {

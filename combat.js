@@ -4,6 +4,7 @@
 (function (root) {
   'use strict';
 
+  const JOINT_REACH = 0.1; // 관절 중심에서 팔꿈치·무릎 끝까지 (m)
   const LIMB_R = { arm: 0.065, leg: 0.09 }; // 글러브·발 크기 (반지름, m)
 
   class Combat {
@@ -12,7 +13,11 @@
       this.assist = opts.assist === undefined ? 0.5 : opts.assist;
       this.minSpeed = 1.8; // 이보다 느리게 닿으면 타격이 아니라 그냥 닿은 것 (m/s)
       this.cooldownMs = 280;
-      this.minTravel = 0.16; // 최근 0.2초 동안 이만큼은 움직였어야 타격 (m)
+      this.freeSpeed = opts.freeSpeed || 2.6; // 인식되지 않은 접촉이 타격으로 인정되는 속도 (m/s)
+      this.freeTravel = opts.freeTravel || 0.22;
+      this.minTravel = 0.16;
+      this.pending = {};
+      this.late = []; // 최근 0.2초 동안 이만큼은 움직였어야 타격 (m)
       this.maxHealth = 100;
       this.reset();
     }
@@ -35,6 +40,9 @@
         { name: 'body', label: '몸통', x: o.x, y: -0.6 + o.y, z, r: 0.18, mult: 1.0 },
         { name: 'leg', label: '다리', x: o.x - 0.11, y: -1.02, z, r: 0.13, mult: 0.6 },
         { name: 'leg', label: '다리', x: o.x + 0.11, y: -1.02, z, r: 0.13, mult: 0.6 },
+        // 무릎 아래 (로우킥·카프킥이 들어가는 높이)
+        { name: 'leg', label: '다리', x: o.x - 0.12, y: -1.3, z, r: 0.14, mult: 0.6 },
+        { name: 'leg', label: '다리', x: o.x + 0.12, y: -1.3, z, r: 0.14, mult: 0.6 },
       ];
     }
 
@@ -53,6 +61,14 @@
       // 어느 부위로 친 동작인가: 엘보는 팔꿈치, 니킥은 무릎, 킥은 발, 나머지는 손
       const part = ev.type === 'elbow' ? 'Elbow' : ev.type === 'knee' ? 'Knee' : ev.type.endsWith('kick') ? 'Foot' : 'Hand';
       this.strike[ev.side + part] = { t: ev.t, type: ev.type, power: ev.power };
+      const key = ev.side + part, pd = this.pending[key];
+      if (pd && ev.t - pd.t >= 0 && ev.t - pd.t < 250 && ev.t - (this.lastHit[key] || -1e9) >= this.cooldownMs) {
+        const damage = Math.round(Math.min(22, Math.max(1, (pd.speed - 0.5) * 3.2)) * pd.z.mult * (pd.arm ? 1 : 1.3) * 1.2);
+        this.health = Math.max(0, this.health - damage);
+        this.lastHit[key] = ev.t;
+        this.late.push({ limb: key, side: pd.side, arm: pd.arm, zone: pd.z.name, zoneLabel: pd.z.label, speed: pd.speed, damage, point: pd.pt, type: ev.type, open: false, t: ev.t, ko: this.health <= 0 });
+      }
+      this.pending[key] = null;
     }
 
     /**
@@ -105,7 +121,7 @@
      * @returns 이번 프레임에 들어간 타격 목록
      */
     update(limbs, t) {
-      const hits = [];
+      const hits = this.late.splice(0);
       const zones = this.zones();
       for (const key in limbs) {
         const l = limbs[key];
@@ -123,21 +139,22 @@
           const s = this.strike[key];
           if (!s || s.used || t - s.t > 120 || t - (this.lastHit[key] || -1e9) < this.cooldownMs || tr.length < 3) continue;
           s.used = true;
-          let deep = tr[0], speed = 0;
+          let speed = 0;
           for (let i = 1; i < tr.length; i++) {
-            if (tr[i].z < deep.z) deep = tr[i];
             const dt = (tr[i].t - tr[i - 1].t) / 1000;
             if (dt > 0) speed = Math.max(speed, Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y, tr[i].z - tr[i - 1].z) / dt);
           }
           speed = Math.min(speed, 9);
           if (speed < this.minSpeed) continue;
-          const a = this.assist;
+          // 지나온 궤적 중 어느 부위에든 가장 가까이 간 지점으로 판정한다 (엘보는 옆으로 휘둘러 지나가므로 가장 깊은 지점이 아니다).
+          // 관절 중심보다 팔꿈치·무릎 끝이 JOINT_REACH만큼 더 나가 있고, 보정을 켜면 더 밀어 준다.
+          const a = this.assist, lr = (l.arm ? LIMB_R.arm : LIMB_R.leg) + 0.03;
           let best = null, bd = 1e9;
-          for (const z of zones) { const d = Math.hypot(deep.x - z.x, deep.y - z.y); if (d < bd) { bd = d; best = z; } }
-          if (!best) continue;
-          const pt = { x: deep.x + (best.x - deep.x) * 0.5 * a, y: deep.y + (best.y - deep.y) * 0.5 * a, z: deep.z - 0.75 * a };
-          const lr = l.arm ? LIMB_R.arm : LIMB_R.leg;
-          if (Math.hypot(pt.x - best.x, pt.y - best.y) > best.r + lr || pt.z - best.z > best.r + lr) continue;
+          for (const p of tr) for (const z of zones) {
+            const d = Math.hypot(p.x - z.x, p.y - z.y, Math.max(0, p.z - JOINT_REACH - 0.75 * a - z.z)) - z.r - lr;
+            if (d < bd) { bd = d; best = z; }
+          }
+          if (!best || bd > 0) continue;
           const damage = Math.round(Math.min(20, Math.max(1, (speed - 0.5) * 3.2)) * best.mult * 1.2);
           this.health = Math.max(0, this.health - damage);
           this.lastHit[key] = t;
@@ -173,6 +190,12 @@
           if (Math.hypot(cur.x - first.x, cur.y - first.y, cur.z - first.z) < this.minTravel) continue;
           const s = this.strike[key];
           const recognized = s && t - s.t < 300 && t - s.t > -150 ? s : null;
+          // 타격으로 인식되지 않은 접촉은 더 빠르고 더 길게 움직였을 때만 맞은 것으로 친다 (붙은 거리에서 가드가 닿는 것 제외)
+          if (!recognized && (speed < this.freeSpeed || Math.hypot(cur.x - first.x, cur.y - first.y, cur.z - first.z) < this.freeTravel)) {
+            // 보류: 인식은 끝까지 친 직후에 오므로, 0.25초 안에 이 팔다리의 타격이 인식되면 그때 맞은 것으로 친다
+            if (!this.pending[key] || t - this.pending[key].t > 250) this.pending[key] = { t, z, speed, pt, side: l.side, arm: l.arm };
+            continue;
+          }
           let damage = Math.min(22, Math.max(1, (speed - 0.5) * 3.2)) * z.mult * (l.arm ? 1 : 1.3);
           if (recognized) damage *= 1.2;
           const open = l.arm && l.fist !== undefined && l.fist < 0.35; // 손을 편 채로 치면 손바닥 치기
