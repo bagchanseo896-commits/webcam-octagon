@@ -358,7 +358,7 @@
       const ov = (this.ov = document.createElement('div'));
       ov.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:6;font-family:system-ui,sans-serif;color:#fff;text-align:center';
       ov.innerHTML = `<div data-k="fade" style="position:absolute;inset:0;background:#000;opacity:0;transition:none"></div>
-        <div data-k="cap" style="position:absolute;left:0;right:0;top:16%;font-size:clamp(28px,5vw,64px);font-weight:800;letter-spacing:.02em;text-shadow:0 4px 18px rgba(0,0,0,.8);opacity:0;transition:opacity .25s"></div>
+        <div data-k="cap" style="position:absolute;left:0;right:0;top:24%;font-size:clamp(28px,5vw,64px);font-weight:800;letter-spacing:.02em;text-shadow:0 4px 18px rgba(0,0,0,.8);opacity:0;transition:opacity .25s"></div>
         <div data-k="sub" style="position:absolute;left:0;right:0;bottom:15%;font-size:clamp(15px,2vw,22px);text-shadow:0 2px 8px rgba(0,0,0,.9);opacity:0;transition:opacity .25s"></div>
         <div data-k="lower" style="position:absolute;left:6%;bottom:9%;text-align:left;opacity:0;transition:opacity .35s, transform .35s;transform:translateX(-30px)"></div>
         <button data-k="skip" style="position:absolute;right:18px;bottom:18px;pointer-events:auto;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:8px 14px;font-size:14px;cursor:pointer;display:none">건너뛰기 (Enter)</button>`;
@@ -596,7 +596,7 @@
     // 라커룸: 미트를 친다
     onLimbs(limbs, t, events) {
       const rh = this.recHook || (this.recHook = { left: -1e9, right: -1e9 });
-      if (events) for (const e of events) if (/hook/.test(e.type)) rh[e.side] = t;
+      if (events) for (const e of events) if (!/kick|knee|elbow/.test(e.type)) rh[e.side] = t; // 인식된 주먹 (종류 무관)
       if (this.phase === 'locker' && this.drill && this.drill.seq) {
         const d = this.drill, want = d.seq[d.i], wantHook = d.hk && d.hk[d.i];
         for (const key of ['leftHand', 'rightHand']) {
@@ -608,9 +608,10 @@
             const c = pd.m.position;
             const dd = Math.hypot(p.x - c.x, p.y - c.y, Math.max(0, p.z - c.z - 0.03));
             const isHook = wantHook && pd.k === want;
-            if (isHook && dd < 0.26) pd.near = { side: l.side, t };
-            // 훅으로 인식되면 (인식은 주먹이 다 돈 뒤에 온다) 조금 전에 미트 가까이 지나간 것도 맞힌 것으로 친다
-            const recog = isHook && t - rh[l.side] < 350 && (dd < 0.26 || (pd.near && pd.near.side === l.side && t - pd.near.t < 400));
+            const called = pd.k === want;
+            if (called && dd < 0.26) pd.near = { side: l.side, t };
+            // 주먹으로 인식되면 (인식은 주먹을 다 뻗은 뒤에 온다) 조금 전에 부른 미트 가까이 지나간 것도 맞힌 것으로 친다 (웹캠이 깊이를 얕게 잴 때)
+            const recog = called && t - rh[l.side] < 350 && (dd < 0.26 || (pd.near && pd.near.side === l.side && t - pd.near.t < 400));
             if (!recog && (dd > 0.17 || l.speed < (isHook ? 2.5 : 1.5))) continue;
             if (pd.lastT && t - pd.lastT < 220) continue;
             pd.lastT = t;
