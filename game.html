@@ -86,6 +86,8 @@
   <select id="stance"><option value="orthodox">오소독스 (왼손 앞)</option><option value="southpaw">사우스포 (오른손 앞)</option></select>
   <label style="color:var(--text)"><input id="hq" type="checkbox" checked /> 고화질 그래픽 (끊기면 끄기)</label>
   <label style="color:var(--text)"><input id="look" type="checkbox" checked /> 고개 돌리면 시점도 돌리기</label>
+  <div class="row"><button id="saveRec" class="ghost">동작 기록 저장</button></div>
+  <div id="recInfo" style="color:var(--dim);font-size:12px">카메라로 시작하면 관절 좌표(영상 아님)를 2분 동안 기록해 자동 저장해요.</div>
   <div class="row"><button id="recenter" class="ghost">기준 자세 다시 잡기 (R)</button><button id="again" class="ghost">처음 화면</button></div>
 </div>
 
@@ -228,8 +230,46 @@
     pctx.restore();
     if (res) game.onPose(res.lm, res.world, now, res.hands);
     else ui.states({ tracking: false });
+    if (res) record(res, now);
     countFps(now);
   }
+
+  // ---- 플레이 기록: 영상이 아니라 관절 좌표와 판정 결과만 저장한다 (실제 동작으로 인식을 고치는 데 쓴다) ----
+  const rec = { v: 1, started: null, aspect: 1, mode: '', frames: [], log: [], saved: 0 };
+  const r4 = (v) => Math.round(v * 10000) / 10000, r3 = (v) => Math.round(v * 1000) / 1000;
+  const REC_MS = 120000; // 2분 기록하면 자동으로 저장한다
+  function record(res, now) {
+    if (game.calT >= 0) return; // 기준 자세를 잡는 동안은 기록하지 않는다
+    if (rec.started === null) { rec.started = now; rec.aspect = video.videoWidth / video.videoHeight; rec.mode = tracker.mode; rec.stance = $('stance').value; }
+    if (now - rec.started > REC_MS) { if (!rec.saved) saveRec(true); return; }
+    const hand = (h) => (h && h.lm ? h.lm.map((p) => [r4(p.x), r4(p.y)]) : null);
+    const o = game.targets, lim = (k) => { const l = o && o.limbs[k]; return l ? [r3(l.pos.x), r3(l.pos.y), r3(l.pos.z), r3(l.reach || 0), l.visible ? 1 : 0, l.heldOver ? 1 : 0] : null; };
+    rec.frames.push({
+      t: Math.round(now - rec.started),
+      lm: res.lm.map((p) => [r4(p.x), r4(p.y), r3(p.visibility === undefined ? 1 : p.visibility)]),
+      w: res.world.map((p) => [r3(p.x), r3(p.y), r3(p.z)]),
+      hl: hand(res.hands && res.hands.left), hr: hand(res.hands && res.hands.right),
+      face: !!(res.hands && res.hands.face),
+      g: o ? { head: [r3(o.head.x), r3(o.head.y), r3(o.head.z)], lh: lim('leftHand'), rh: lim('rightHand'), lf: lim('leftFoot'), rf: lim('rightFoot'), cam: r3(game.mapper.camDist || 0), src: game.mapper.distSource } : null,
+    });
+    $('recInfo').textContent = `동작 기록 중 ${Math.round((now - rec.started) / 1000)}초 / ${REC_MS / 1000}초`;
+  }
+  function saveRec(auto) {
+    if (!rec.frames.length) return;
+    rec.saved++;
+    const blob = new Blob([JSON.stringify({ v: rec.v, aspect: rec.aspect, mode: rec.mode, stance: rec.stance, oppDist: game.combat.oppDist, stepGain: game.mapper.stepGain, frames: rec.frames, log: rec.log })], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ufc-play.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    $('recInfo').textContent = auto ? '2분 기록을 ufc-play.json 으로 저장했어요 (다운로드 폴더)' : 'ufc-play.json 으로 저장했어요 (다운로드 폴더)';
+  }
+  // 판정 결과도 같이 적는다
+  for (const k of ['hit', 'move']) {
+    const orig = ui[k];
+    ui[k] = (x) => { if (rec.started !== null && rec.frames.length) rec.log.push({ t: rec.frames[rec.frames.length - 1].t, k, x: typeof x === 'string' ? x : { d: x.damage, z: x.zone, ty: x.type, sp: r3(x.speed || 0) } }); return orig(x); };
+  }
+  $('saveRec').onclick = () => saveRec(false);
 
   // ---- 데모: 시뮬레이터가 만든 동작을 웹캠 대신 넣는다 ----
   const DEMO = ['jab', 'straight', 'hook', 'elbow', 'uppercut', 'front_kick', 'duck', 'overhand', 'middle_kick', 'guard_philly', 'body_hook', 'knee', 'slip', 'body_straight', 'low_kick', 'guard_long', 'high_kick', 'side_kick', 'guard_cross'];
