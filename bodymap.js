@@ -286,16 +286,24 @@
           out.limbs[key] = Object.assign({}, held.limb, { vel: { x: 0, y: 0, z: 0 }, speed: 0, heldOver: true });
           continue;
         }
+        this.signS = this.signS || {}; this.sx = this.sx || {};
+        const ENVB = typeof process !== 'undefined' && process.env ? process.env : {};
+        const SPIKE_ON = ENVB.SPK !== '0', SIGN_ON = ENVB.SG !== '0', SIGN_TAU = +(ENVB.SGT || 0.07), SIGN_HI = +(ENVB.SGH || 0.08), SIGN_LO = +(ENVB.SGL || 0.04);
         const typ = L.arm ? [0.29 * sizeK, 0.26 * sizeK] : [0.44 * sizeK, 0.43 * sizeK];
         const pa = world[L.a], pb = world[L.b], pc = world[L.c];
         const l1 = this.limbLen(key, 1, d3(pa, pb), typ[0]);
         const l2 = this.limbLen(key, 2, d3(pb, pc), typ[1]);
         // 깊이 복원: 화면에 보이는 길이가 뼈 길이보다 짧으면 그만큼 앞(또는 뒤)으로 뻗은 것
-        const lift = (p, q, len, depthBlend) => {
+        const lift = (p, q, len, depthBlend, sk) => {
           const dxy = Math.hypot(q.x - p.x, q.y - p.y);
           const zmag = Math.sqrt(Math.max(len * len - dxy * dxy, 0));
           const dzRaw = q.z - p.z;
-          const sign = dzRaw > 0.06 ? 1 : -1; // 확실히 뒤쪽일 때만 뒤로 본다
+          // 확실히 뒤쪽일 때만 뒤로 본다. 경계 근처에서 웹캠 깊이가 떨리면 앞뒤가 프레임마다 뒤집혀 손이 수십 cm씩 튀므로,
+          // 잠깐 평균한 값으로 보고, 한번 정해진 쪽은 확실히 넘어갈 때까지 유지한다
+          const st = this.signS[sk] || (this.signS[sk] = { z: dzRaw, s: dzRaw > 0.06 ? 1 : -1 });
+          st.z += (dzRaw - st.z) * (1 - Math.exp(-dt / SIGN_TAU));
+          if (st.s < 0 && st.z > SIGN_HI) st.s = 1; else if (st.s > 0 && st.z < SIGN_LO) st.s = -1;
+          const sign = SIGN_ON ? st.s : dzRaw > 0.06 ? 1 : -1;
           // 거의 옆으로 뻗은 자세에서는 계산이 떨림에 민감하므로 웹캠 깊이를 그대로 쓴다
           const fore = 1 - Math.min(dxy / len, 1);
           const k = Math.min(Math.max((fore - 0.04) / 0.22, 0), 1);
@@ -311,8 +319,8 @@
           this.act[key] = Math.max(act, (this.act[key] || 0) - dt / 0.3); // 움직임이 멎은 뒤 0.3초에 걸쳐 풀린다
           dB = lerp(this.depthBlend, 0.9, this.act[key]);
         }
-        let bz = pa.z + lift(pa, pb, l1, dB);
-        let cz = bz + lift(pb, pc, l2, dB);
+        let bz = pa.z + lift(pa, pb, l1, dB, key + '1');
+        let cz = bz + lift(pb, pc, l2, dB, key + '2');
         let reach = Math.max(0, pa.z - cz);
         if (L.arm && this.scale && this.screenReach > 0) {
           // ---- 뻗은 거리를 화면에서 직접 잰다 ----
@@ -335,7 +343,7 @@
           const w1 = wgt(pb.z - pa.z), w2 = wgt(pc.z - pb.z);
           const e0 = pa.z - bz, f0 = bz - cz; // 깊이 값으로 구한 위팔·아래팔의 앞쪽 성분
           const MG = typeof process !== 'undefined' && process.env.MG ? +process.env.MG : 0; // 이만큼 넘게 차이 날 때만 화면 값을 따른다 (작은 차이는 떨림)
-          const elbowS = e0 + Math.max(0, fw(l1s, B.l1) - e0 - MG) * w1;
+          let elbowS = e0 + Math.max(0, fw(l1s, B.l1) - e0 - MG) * w1;
           let reachS = elbowS + f0 + Math.max(0, fw(l2s, B.l2) - f0 - MG) * w2;
           // 손이 카메라에 가까워지면 화면에서 커진다: 손 크기로도 잰다 (손가락 추적이 켜져 있을 때)
           const hd = hands && hands[L.side];
@@ -351,6 +359,13 @@
             if (f3 > reachS) reachS += (f3 - reachS) * 0.85 * Math.max(w1, w2, gk);
           }
           // 깊이 값으로 구한 것과 화면에서 잰 것 중 더 많이 뻗은 쪽을 따른다
+          // 화면에서 잰 값은 한 프레임만 튀는 일이 있다 (손목·팔꿈치 점이 순간적으로 어긋날 때): 두 프레임 연속으로 나온 만큼만 더한다
+          if (SPIKE_ON) {
+            const sx = this.sx[key] || (this.sx[key] = { e: 0, r: 0 });
+            const xe = Math.max(0, elbowS - (pa.z - bz)), xr = Math.max(0, reachS - (pa.z - cz));
+            elbowS = pa.z - bz + Math.min(xe, sx.e); reachS = pa.z - cz + Math.min(xr, sx.r);
+            sx.e = xe; sx.r = xr;
+          }
           if (elbowS > pa.z - bz) bz = pa.z - elbowS;
           if (reachS > pa.z - cz) cz = pa.z - reachS;
           reach = Math.max(0, pa.z - cz);

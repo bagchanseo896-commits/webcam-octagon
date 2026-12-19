@@ -87,7 +87,7 @@
   <label style="color:var(--text)"><input id="hq" type="checkbox" checked /> 고화질 그래픽 (끊기면 끄기)</label>
   <label style="color:var(--text)"><input id="look" type="checkbox" checked /> 고개 돌리면 시점도 돌리기</label>
   <div class="row"><button id="saveRec" class="ghost">동작 기록 저장</button></div>
-  <div id="recInfo" style="color:var(--dim);font-size:12px">카메라로 시작하면 관절 좌표(영상 아님)를 2분 동안 기록해 자동 저장해요.</div>
+  <div id="recInfo" style="color:var(--dim);font-size:12px">카메라로 시작하면 관절 좌표(영상 아님)를 75초 동안 기록해 자동 저장해요.</div>
   <div class="row"><button id="recenter" class="ghost">기준 자세 다시 잡기 (R)</button><button id="again" class="ghost">처음 화면</button></div>
 </div>
 
@@ -194,9 +194,19 @@
 
   let mode = null; // 'cam' | 'demo'
   let frames = 0, fpsT = performance.now();
+  let slow = 0;
   const countFps = (now) => {
     frames++;
-    if (now - fpsT > 1000) { $('sFps').textContent = Math.round((frames * 1000) / (now - fpsT)); frames = 0; fpsT = now; }
+    if (now - fpsT > 1000) {
+      const fps = (frames * 1000) / (now - fpsT);
+      $('sFps').textContent = Math.round(fps);
+      frames = 0; fpsT = now;
+      // 추적이 느리면 주먹이 끊겨 잡혀서 타격이 잘 안 들어간다: 몇 초 계속 느리면 그래픽을 낮춰 추적에 힘을 준다
+      if (mode === 'cam' && game.calT < 0) {
+        slow = fps < 19 ? slow + 1 : Math.max(0, slow - 1);
+        if (slow >= 4 && $('hq').checked) { $('hq').checked = false; game.setQuality(false); slow = 0; $('pMode').textContent += ' · 가벼운 그래픽'; }
+      }
+    }
   };
   // ---- 웹캠 ----
   let tracker, lastVideoTime = -1;
@@ -237,7 +247,7 @@
   // ---- 플레이 기록: 영상이 아니라 관절 좌표와 판정 결과만 저장한다 (실제 동작으로 인식을 고치는 데 쓴다) ----
   const rec = { v: 1, started: null, aspect: 1, mode: '', frames: [], log: [], saved: 0 };
   const r4 = (v) => Math.round(v * 10000) / 10000, r3 = (v) => Math.round(v * 1000) / 1000;
-  const REC_MS = 120000; // 2분 기록하면 자동으로 저장한다
+  const REC_MS = 75000; // 75초 기록하면 자동으로 저장한다
   function record(res, now) {
     if (game.calT >= 0) return; // 기준 자세를 잡는 동안은 기록하지 않는다
     if (rec.started === null) { rec.started = now; rec.aspect = video.videoWidth / video.videoHeight; rec.mode = tracker.mode; rec.stance = $('stance').value; }
@@ -262,7 +272,7 @@
     a.href = URL.createObjectURL(blob);
     a.download = 'ufc-play.json';
     document.body.appendChild(a); a.click(); a.remove();
-    $('recInfo').textContent = auto ? '2분 기록을 ufc-play.json 으로 저장했어요 (다운로드 폴더)' : 'ufc-play.json 으로 저장했어요 (다운로드 폴더)';
+    $('recInfo').textContent = auto ? '기록을 ufc-play.json 으로 저장했어요 (다운로드 폴더)' : 'ufc-play.json 으로 저장했어요 (다운로드 폴더)';
   }
   // 판정 결과도 같이 적는다
   for (const k of ['hit', 'move']) {

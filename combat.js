@@ -139,9 +139,20 @@
      * @param t ms
      * @returns 이번 프레임에 들어간 타격 목록
      */
-    update(limbs, t) {
+    update(limbs, t, body) {
       const hits = this.late.splice(0);
       const zones = this.zones();
+      // 몸 전체가 움직인 속도 (걸어 들어가며 가드한 손이 닿는 것은 주먹이 아니다: 인식되지 않은 접촉은 몸에 대한 손의 속도로 본다)
+      let bv = null;
+      if (body) {
+        const bt = (this.bodyTrail = this.bodyTrail || []);
+        bt.push({ x: body.x, y: body.y, z: body.z, t });
+        while (bt.length && t - bt[0].t > 220) bt.shift();
+        let b0 = null;
+        for (const p of bt) { if (t - p.t >= 90) b0 = p; else break; }
+        b0 = b0 || (bt.length > 1 ? bt[0] : null);
+        if (b0 && t > b0.t) { const d = Math.max((t - b0.t) / 1000, 0.02); bv = { x: (body.x - b0.x) / d, y: (body.y - b0.y) / d, z: (body.z - b0.z) / d }; }
+      }
       for (const key in limbs) {
         const l = limbs[key];
         // 때리는 지점: 손은 손목이 아니라 너클(주먹 앞부분)
@@ -249,7 +260,8 @@
           const s = this.strike[key];
           const recognized = s && t - s.t < 300 && t - s.t > -150 ? s : null;
           // 타격으로 인식되지 않은 접촉은 더 빠르고 더 길게 움직였을 때만 맞은 것으로 친다 (붙은 거리에서 가드가 닿는 것 제외)
-          if (!recognized && (guarding || speed < this.freeSpeed || Math.hypot(cur.x - first.x, cur.y - first.y, cur.z - first.z) < this.freeTravel)) {
+          const relSpeed = bv ? Math.hypot(vel.x - bv.x, vel.y - bv.y, vel.z - bv.z) : speed;
+          if (!recognized && (guarding || Math.min(speed, relSpeed) < this.freeSpeed || Math.hypot(cur.x - first.x, cur.y - first.y, cur.z - first.z) < this.freeTravel)) {
             // 보류: 인식은 끝까지 친 직후에 오므로, 0.25초 안에 이 팔다리의 타격이 인식되면 그때 맞은 것으로 친다
             if (!this.pending[key] || t - this.pending[key].t > 250) this.pending[key] = { t, z, speed, pt, side: l.side, arm: l.arm };
             continue;

@@ -510,7 +510,7 @@
       this.swing(o.limbs, t);
       if (this.koT < 0 && this.calT < 0) {
         this.combat.applyAssist(o.limbs, t);
-        for (const h of this.combat.update(o.limbs, t)) this.onHit(h);
+        for (const h of this.combat.update(o.limbs, t, o.head)) this.onHit(h);
       }
       this.targets = o;
     }

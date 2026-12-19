@@ -123,7 +123,8 @@ function makeRealCase(seed, item, opts = {}) {
     if (okAll) break;
     D += 0.2;
   }
-  const fps = typeof process !== "undefined" && process.env && process.env.FPS ? +process.env.FPS : R.pick([20, 24, 30, 30, 30, 30, 45, 60]) * R.range(0.85, 1.05);
+  const ENV = typeof process !== 'undefined' && process.env ? process.env : {}; // 시험용: FPS=<고정 프레임 수>, LOWFPS=1 (느린 컴퓨터도 섞기)
+  const fps = ENV.FPS ? +ENV.FPS : R.pick(ENV.LOWFPS ? [12, 14, 16, 18, 20, 24, 30, 30, 30, 45, 60] : [20, 24, 30, 30, 30, 30, 45, 60]) * R.range(0.85, 1.05);
   const nScr = R.range(0.0008, 0.0045), nXY = R.range(0.004, 0.014), nZ = R.range(0.01, 0.04);
   const zComp = R.range(0.7, 1.0), lag = R.range(0.5, 1.0);
   const cp = Math.cos(pitch), sp = Math.sin(pitch);

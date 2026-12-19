@@ -66,7 +66,7 @@ function measure(count, seed0, assist) {
       }
       com.addJoints(o.limbs);
       com.applyAssist(o.limbs, f.t);
-      for (const h of com.update(o.limbs, f.t)) {
+      for (const h of com.update(o.limbs, f.t, o.head)) {
         anyHit = true;
         // 엘보·니킥은 팔꿈치·무릎으로 맞으므로 같은 쪽 팔(다리)의 관절 적중도 센다
         const jk = c.side + (kick || kind === 'knee' ? 'Knee' : 'Elbow');

@@ -43,7 +43,7 @@ function runCase(c, oppDist, out) {
       }
     }
     com.addJoints(o.limbs);
-    for (const h of com.update(o.limbs, f.t)) {
+    for (const h of com.update(o.limbs, f.t, o.head)) {
       any = true;
       if (strike && h.side === c.side && h.arm === !leg && f.t >= c.impact - 200 && f.t <= c.impact + 400) landed = landed || h;
     }
