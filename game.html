@@ -87,7 +87,7 @@
   <label style="color:var(--text)"><input id="hq" type="checkbox" checked /> 고화질 그래픽 (끊기면 끄기)</label>
   <label style="color:var(--text)"><input id="look" type="checkbox" checked /> 고개 돌리면 시점도 돌리기</label>
   <label style="color:var(--text)"><input id="coach" type="checkbox" checked /> 경기 중 코치 외침</label>
-  <div class="row"><button id="saveRec" class="ghost">동작 기록 저장</button></div>
+  <div class="row"><button id="saveRec" class="ghost">동작 기록 저장</button> <button id="replayPre" class="ghost">라커룸부터 다시</button></div>
   <div id="recInfo" style="color:var(--dim);font-size:12px">카메라로 시작하면 관절 좌표(영상 아님)를 75초 동안 기록해 자동 저장해요.</div>
   <div class="row"><button id="recenter" class="ghost">기준 자세 다시 잡기 (R)</button><button id="again" class="ghost">처음 화면</button></div>
 </div>
@@ -191,6 +191,7 @@
   $('hq').onchange = (e) => game.setQuality(e.target.checked);
   $('look').onchange = (e) => { game.headLook = e.target.checked; };
   $('coach').onchange = (e) => { game.coachOn = e.target.checked; };
+  $('replayPre').onclick = () => { if (!game.pre) return; game.koT = -1; game.ui.ko(false); game.combat.reset(); game.ui.health(1); game.pre.koS = null; game.pre.start(); };
   $('recenter').onclick = () => (mode === 'cam' ? game.calibrate(3) : game.recenter());
   addEventListener('keydown', (e) => { if ((e.key === 'r' || e.key === 'R') && mode === 'cam') game.calibrate(3); });
   $('again').onclick = () => location.reload();
@@ -234,7 +235,7 @@
     $('pMode').classList.add('on');
     mode = 'cam';
     game.calibrate(4);
-    if (game.pre && !/fight/.test(location.hash)) game.pre.start(); // 라커룸부터 시작 (주소 끝에 #fight 를 붙이면 바로 경기)
+    if (game.pre && !game.pre.phase && !/fight/.test(location.hash)) game.pre.start(); // 라커룸부터 시작 (주소 끝에 #fight 를 붙이면 바로 경기)
   }
   function camStep(now) {
     if (video.currentTime === lastVideoTime) return;

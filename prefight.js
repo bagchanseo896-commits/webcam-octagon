@@ -577,7 +577,7 @@
       s.z += (s.tz - s.z) * Math.min(1, dt * 2.2);
       const bounce = this.phase === 'cage' && this.t < 9 ? Math.abs(Math.sin(tt * 4.2)) * 0.05 : Math.sin(tt * 2.2) * 0.012;
       opp.position.set(s.x, bounce, s.z);
-      opp.rotation.z = 0;
+      opp.rotation.z = 0; opp.rotation.x = 0;
       const cl = this.g.camLocal;
       const want = Math.atan2(cl.x - s.x, Math.max(0.3, cl.z - s.z));
       opp.rotation.y += (want - opp.rotation.y) * Math.min(1, dt * 4);

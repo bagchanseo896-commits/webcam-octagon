@@ -263,7 +263,31 @@
           if (y < 0.16 && r > lim) pa.setXYZ(i, (x * lim) / r, Math.max(y, 0), (z * lim) / r);
           else if (y < 0) pa.setY(i, 0);
         }
+        // 팔꿈치 쪽: 위팔 조각이 팔꿈치를 7cm 넘어 이어져 있어서, 팔을 굽히면 아래팔 밖으로 계단처럼 삐져나온다. 팔꿈치에서 둥글게 끝낸다
+        const L1 = D.upperarm.len || 0.266;
+        for (let i = 0; i < pa.count; i++) {
+          const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i), r = Math.hypot(x, z);
+          if (y > L1 - 0.03) {
+            const k = Math.min(1, (y - (L1 - 0.03)) / 0.1);
+            const lim = 0.062 - 0.012 * k;
+            const f = r > lim ? lim / r : 1;
+            pa.setXYZ(i, x * f, Math.min(y, L1 + 0.012), z * f);
+          }
+        }
         pa.needsUpdate = true;
+      }
+      // 아래팔 뿌리: 팔꿈치 뒤로 불룩 튀어나온 살(반지름 8cm)을 팔꿈치 덮개 안으로 줄인다
+      if (geo.forearm) {
+        const pf = geo.forearm.attributes.position;
+        for (let i = 0; i < pf.count; i++) {
+          const x = pf.getX(i), y = pf.getY(i), z = pf.getZ(i), r = Math.hypot(x, z);
+          if (y < 0.03) {
+            const lim = 0.056;
+            const f = r > lim ? lim / r : 1;
+            pf.setXYZ(i, x * f, Math.max(y, -0.025), z * f);
+          }
+        }
+        pf.needsUpdate = true;
       }
       const part = (name, flip) => {
         const m = new T.Mesh(geo[name], D[name].groups.map((gr) => (name === 'upperarm' ? upMats : mats)[gr.mat]));
