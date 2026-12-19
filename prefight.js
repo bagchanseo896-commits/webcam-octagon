@@ -236,9 +236,9 @@
         const geo = new T.CylinderGeometry(0.11, 0.115, 0.055, 28);
         const fm = padFaceM(k);
         const m = new T.Mesh(geo, [padSide, fm, padSide]);
-        m.rotation.x = Math.PI / 2; m.castShadow = true;
+        m.rotation.order = 'YXZ'; m.rotation.x = Math.PI / 2; m.castShadow = true;
         L.add(m);
-        return { k, m, fm, home: new T.Vector3(k === 'L' ? -0.17 : 0.17, EYE - 0.1, -0.64), off: 0, v: 0, glow: 0 };
+        return { k, m, fm, home: new T.Vector3(k === 'L' ? -0.17 : 0.17, EYE - 0.1, -0.64), off: 0, v: 0, glow: 0, hk: 0 };
       });
     }
 
@@ -588,9 +588,11 @@
     }
 
     // 라커룸: 미트를 친다
-    onLimbs(limbs, t) {
+    onLimbs(limbs, t, events) {
+      const rh = this.recHook || (this.recHook = { left: -1e9, right: -1e9 });
+      if (events) for (const e of events) if (/hook/.test(e.type)) rh[e.side] = t;
       if (this.phase === 'locker' && this.drill && this.drill.seq) {
-        const d = this.drill, want = d.seq[d.i];
+        const d = this.drill, want = d.seq[d.i], wantHook = d.hk && d.hk[d.i];
         for (const key of ['leftHand', 'rightHand']) {
           const l = limbs[key];
           if (!l || !l.visible || l.heldOver) continue;
@@ -599,7 +601,12 @@
           for (const pd of this.pads) {
             const c = pd.m.position;
             const dd = Math.hypot(p.x - c.x, p.y - c.y, Math.max(0, p.z - c.z - 0.03));
-            if (dd > 0.17 || l.speed < 1.5 || (pd.lastT && t - pd.lastT < 220)) continue;
+            const isHook = wantHook && pd.k === want;
+            if (isHook && dd < 0.26) pd.near = { side: l.side, t };
+            // 훅으로 인식되면 (인식은 주먹이 다 돈 뒤에 온다) 조금 전에 미트 가까이 지나간 것도 맞힌 것으로 친다
+            const recog = isHook && t - rh[l.side] < 350 && (dd < 0.26 || (pd.near && pd.near.side === l.side && t - pd.near.t < 400));
+            if (!recog && (dd > 0.17 || l.speed < (isHook ? 2.5 : 1.5))) continue;
+            if (pd.lastT && t - pd.lastT < 220) continue;
             pd.lastT = t;
             pd.v -= 0.9 + Math.min(1.5, l.speed * 0.12);
             const k = Math.min(1, (l.speed - 1) / 6);
@@ -638,7 +645,12 @@
           const d = this.drill, active = d.seq && d.seq[d.i] === pd.k;
           pd.glow += ((active ? 1 : 0) - pd.glow) * Math.min(1, dt * 12);
           pd.fm.emissiveIntensity = pd.glow * (0.35 + 0.2 * Math.sin(tt * 14));
-          pd.m.position.set(pd.home.x + Math.sin(tt * 1.7 + (pd.k === 'L' ? 0 : 2)) * 0.015, pd.home.y + Math.sin(tt * 2.1) * 0.012, pd.home.z + pd.off);
+          // 훅을 부를 때 코치는 미트를 가운데 쪽으로 당겨 옆으로 돌려 잡는다 (옆에서 돌아 들어오는 주먹을 받게)
+          const hook = active && d.hk && d.hk[d.i];
+          pd.hk += ((hook ? 1 : 0) - pd.hk) * Math.min(1, dt * 8);
+          const sx = pd.k === 'L' ? 1 : -1;
+          pd.m.position.set(pd.home.x + sx * 0.08 * pd.hk + Math.sin(tt * 1.7 + (pd.k === 'L' ? 0 : 2)) * 0.015, pd.home.y - 0.02 * pd.hk + Math.sin(tt * 2.1) * 0.012, pd.home.z + 0.1 * pd.hk + pd.off);
+          pd.m.rotation.y = -sx * 0.85 * pd.hk;
         }
         if (g.calT >= 0) { this.caption('', '코치 앞에서 가드 자세로 서세요'); return; }
         const d = this.drill;
@@ -648,9 +660,9 @@
           if (d.wait <= 0) {
             if (d.combo >= 6 || t > 60) { this.go('leave'); return; }
             const lead = g.combat.stance === 'southpaw' ? 'R' : 'L', rear = lead === 'L' ? 'R' : 'L';
-            const calls = [['잽', [lead]], ['원투', [lead, rear]], ['잽 잽', [lead, lead]], ['투', [rear]], ['원투 원', [lead, rear, lead]], ['훅', [lead]], ['원투', [lead, rear]], ['잽 투 훅', [lead, rear, lead]]];
+            const calls = [['잽', [lead]], ['원투', [lead, rear]], ['잽 잽', [lead, lead]], ['투', [rear]], ['원투 원', [lead, rear, lead]], ['훅', [lead], [1]], ['원투', [lead, rear]], ['잽 투 훅', [lead, rear, lead], [0, 0, 1]]];
             const c2 = calls[d.n++ % calls.length];
-            d.seq = c2[1]; d.i = 0; d.callT = t;
+            d.seq = c2[1]; d.hk = c2[2] || null; d.i = 0; d.callT = t;
             this.caption(c2[0] + '!', '');
             this.speak(c2[0], 'coach');
           }

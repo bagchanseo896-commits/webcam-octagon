@@ -519,7 +519,7 @@
       this.combat.addJoints(o.limbs);
       this.swing(o.limbs, t);
       const pre = this.pre && this.pre.active;
-      if (pre) this.pre.onLimbs(o.limbs, t);
+      if (pre) this.pre.onLimbs(o.limbs, t, r.events);
       if (this.koT < 0 && this.calT < 0 && !pre) {
         this.combat.applyAssist(o.limbs, t);
         const hs = this.combat.update(o.limbs, t, o.head);
