@@ -332,6 +332,7 @@
     const bluePad = new T.MeshStandardMaterial({ color: 0x2a55b0, roughness: 0.6 });
     const postGeo = new T.CylinderGeometry(0.1, 0.1, FH + 0.12, 12);
     const railGeo = new T.BoxGeometry(side - 0.16, 0.16, 0.16);
+    let door = null;
     for (let i = 0; i < 8; i++) {
       const a0 = (i / 8) * Math.PI * 2 + Math.PI / 8, a1 = a0 + Math.PI / 4;
       const x0 = Math.cos(a0) * R, z0 = Math.sin(a0) * R, x1 = Math.cos(a1) * R, z1 = Math.sin(a1) * R;
@@ -340,7 +341,14 @@
       panel.position.set(mx, FH / 2, mz);
       panel.lookAt(0, FH / 2, 0);
       panel.renderOrder = 2;
-      G.add(panel);
+      if (i === 1) {
+        // 내 쪽(+z) 면은 문: 왼쪽 기둥을 축으로 바깥쪽으로 열린다
+        door = new T.Group();
+        door.position.set(x1, 0, z1);
+        G.add(door);
+        panel.position.set(mx - x1, FH / 2, mz - z1);
+        door.add(panel);
+      } else G.add(panel);
       // 내 뒤쪽 모서리는 빨강, 상대 뒤쪽 모서리는 파랑
       const post = new T.Mesh(postGeo, z0 > 3 ? redPad : z0 < -3 ? bluePad : black);
       post.position.set(x0, (FH + 0.12) / 2, z0);
@@ -407,6 +415,7 @@
         if (rr() < 0.07) continue;
         const a = (k / cnt) * Math.PI * 2 + ring * 0.37;
         const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+        if (Math.abs(x) < 1.7 && z > 0) continue; // 선수 입장 통로 자리는 비운다
         const y = FLOOR_Y + 0.62 + ring * 0.2 + rr() * 0.08; // 뒤로 갈수록 조금씩 높다
         m4.makeTranslation(x, y, z);
         bodies.setMatrixAt(n, m4);
@@ -517,6 +526,7 @@
     return {
       group: G,
       key: key,
+      door: door,
       update: function (t, oppPos) {
         rib.offset.x = (t * 0.02) % 1;
         for (let i = 0; i < fl.length; i++) {

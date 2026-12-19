@@ -52,7 +52,13 @@
 
       this.buildArena();
       this.buildOpponent();
+      // 경기장과 상대는 한 묶음(world)으로 둔다: 경기 전 입장 장면에서는 이 묶음을 옮겨 내가 걸어 들어가는 것처럼 보이게 한다
+      this.world = new T.Group();
+      for (const c of [...this.scene.children]) this.world.add(c);
+      this.scene.add(this.world);
+      this.camLocal = new T.Vector3();
       this.buildPlayer();
+      this.pre = root.PreFight ? new root.PreFight(this) : null;
       this.composer = null;
       this.high = true;
       if (fx && fx.EffectComposer) {
@@ -118,7 +124,6 @@
         const g = this.partGeometry(part);
         const skin = skinMat();
         const mats = [skin, cloth, glove];
-        part.groups.forEach((gr, k) => g.addGroup(gr.start, gr.count, k));
         const mesh = new T.SkinnedMesh(g, part.groups.map((gr) => mats[gr.mat]));
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.frustumCulled = false;
@@ -460,9 +465,12 @@
           src.buffer = buf; src.loop = true;
           bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 0.5;
           g.gain.value = 0.035;
-          src.connect(bp).connect(g).connect(this.master);
+          const lp = ac.createBiquadFilter(); // 라커룸·통로에서는 벽 너머로 먹먹하게 들린다
+          lp.type = 'lowpass'; lp.frequency.value = 9000; lp.Q.value = 0.3;
+          src.connect(bp).connect(g).connect(lp).connect(this.master);
           src.start();
           this.crowdGain = g;
+          this.crowdLP = lp;
         }
         return ac;
       } catch (e) { return null; }
@@ -509,7 +517,9 @@
       if (this.ui.reach) this.ui.reach(o.limbs.leftHand && o.limbs.leftHand.reach, o.limbs.rightHand && o.limbs.rightHand.reach, this.mapper.camDist, this.mapper.distSource);
       this.combat.addJoints(o.limbs);
       this.swing(o.limbs, t);
-      if (this.koT < 0 && this.calT < 0) {
+      const pre = this.pre && this.pre.active;
+      if (pre) this.pre.onLimbs(o.limbs, t);
+      if (this.koT < 0 && this.calT < 0 && !pre) {
         this.combat.applyAssist(o.limbs, t);
         for (const h of this.combat.update(o.limbs, t, o.head)) this.onHit(h);
       }
@@ -686,6 +696,12 @@
       const fov = 78 - this.fovKick;
       if (Math.abs(fov - cam.fov) > 0.02) { cam.fov = fov; cam.updateProjectionMatrix(); }
 
+      // 경기 전 장면 진행 (세상을 옮긴다). 상대·심판이 나를 보게 내 위치를 경기장 좌표로 바꿔 둔다
+      const preOn = !!(this.pre && this.pre.active);
+      if (preOn) this.pre.update(dt, tt);
+      this.world.updateMatrixWorld(true);
+      this.camLocal.copy(cam.position);
+      this.world.worldToLocal(this.camLocal);
       // 내 손과 발
       for (const key in this.me) {
         const m = this.me[key], l = o && o.limbs[key];
@@ -695,7 +711,7 @@
         if (!show) { m.has = false; if (m.hand) m.hand.g.visible = false; if (m.cut) m.cut.visible = false; continue; }
         const tp = this.tmpV.set(l.pos.x, l.pos.y + EYE, l.pos.z);
         // 글러브와 발은 상대 몸을 뚫고 들어가지 않는다: 닿은 자리에서 멈춘다
-        if (this.koT < 0) {
+        if (this.koT < 0 && !preOn) {
           const rr = l.arm ? 0.05 : 0.07;
           for (const z of this.combat.zones()) {
             const d2 = (l.pos.x - z.x) ** 2 + (l.pos.y - z.y) ** 2, R = z.r * 0.8 + rr;
@@ -847,7 +863,7 @@
       this.dazeT = Math.max(0, (this.dazeT || 0) - adt);
       const dazed = this.dazeT > 0;
       if (dazed) ft.back = Math.max(ft.back, 0.22); // 휘청이는 동안은 거리를 벌린다
-      if (this.koT < 0 && this.calT < 0) {
+      if (this.koT < 0 && this.calT < 0 && !preOn) {
         ft.next -= adt;
         if (ft.next <= 0) {
           ft.next = (1.0 + Math.random() * 1.6) * (dazed ? 1.8 : 1);
@@ -879,7 +895,9 @@
         rig.flash[part] = Math.max(0, rig.flash[part] - dt * 4);
         this.flashMats[part].emissive.setRGB(rig.flash[part] * 0.5, rig.flash[part] * 0.06, rig.flash[part] * 0.04);
       }
-      if (this.koT >= 0) {
+      if (preOn) {
+        this.pre.placeOpp(opp, tt, adt);
+      } else if (this.koT >= 0) {
         this.koT += dt;
         const k = Math.min(1, this.koT / 0.7);
         opp.rotation.x = -1.5 * k * k;
@@ -898,7 +916,7 @@
         opp.position.y = bob - ft.dip;
         opp.rotation.z = -ft.lean;
         // 항상 나를 바라본다
-        const want = Math.atan2(cam.position.x - opp.position.x, Math.max(0.3, cam.position.z - opp.position.z));
+        const want = Math.atan2(this.camLocal.x - opp.position.x, Math.max(0.3, this.camLocal.z - opp.position.z));
         opp.rotation.y += (want - opp.rotation.y) * Math.min(1, adt * 5);
       }
       // 숨쉬기: 가슴이 부풀었다 꺼지고 어깨가 살짝 오르내린다 (맞은 직후에는 숨이 가빠진다)
@@ -908,8 +926,9 @@
       this.oppUpper.rotation.set(-rig.body.y * 0.25 - 0.006 * br, 0, -rig.body.x * 0.22);
       // 눈은 내 얼굴(카메라)을 따라온다
       if (this.oppEyes) {
-        const ex = Math.max(-0.35, Math.min(0.35, Math.atan2(cam.position.x - opp.position.x, Math.max(0.3, cam.position.z - opp.position.z)) - this.oppHead.rotation.y));
-        const ey = Math.max(-0.25, Math.min(0.25, Math.atan2(cam.position.y - 1.6, Math.max(0.3, cam.position.z - opp.position.z))));
+        const cl = this.camLocal;
+        const ex = Math.max(-0.35, Math.min(0.35, Math.atan2(cl.x - opp.position.x, Math.max(0.3, cl.z - opp.position.z)) - opp.rotation.y - this.oppHead.rotation.y));
+        const ey = Math.max(-0.25, Math.min(0.25, Math.atan2(cl.y - 1.6, Math.max(0.3, cl.z - opp.position.z))));
         for (const e of this.oppEyes) { e.rotation.y += (ex - e.rotation.y) * Math.min(1, dt * 10); e.rotation.x += (e.userData.baseX - ey - e.rotation.x) * Math.min(1, dt * 10); }
       }
       this.oppHead.rotation.set(-rig.head.y * 0.6, rig.head.x * 0.7, -rig.head.x * 0.45);
@@ -939,6 +958,7 @@
         s.m.material.opacity = Math.max(0, 1 - s.t);
         s.m.quaternion.copy(cam.quaternion);
       }
+      if (this.pre && !preOn) this.pre.referee(dt, tt);
       this.arena.update(tt, this.opp ? this.opp.position : null);
       if (this.composer && this.high) this.composer.render();
       else this.renderer.render(this.scene, cam);

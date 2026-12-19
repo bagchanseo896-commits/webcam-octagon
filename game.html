@@ -108,6 +108,7 @@
 <script src="fighter-data.js"></script>
 <script src="arena.js"></script>
 <script src="game.js"></script>
+<script src="prefight.js"></script>
 <script>var module = { exports: {} };</script>
 <script src="training/sim.js"></script>
 <script>window.Sim = module.exports; module = undefined;</script>
@@ -226,6 +227,7 @@
     $('pMode').classList.add('on');
     mode = 'cam';
     game.calibrate(4);
+    if (game.pre && !/fight/.test(location.hash)) game.pre.start(); // 라커룸부터 시작 (주소 끝에 #fight 를 붙이면 바로 경기)
   }
   function camStep(now) {
     if (video.currentTime === lastVideoTime) return;
@@ -363,8 +365,8 @@
           ? '카메라 권한이 거부됐어요. 주소창 왼쪽 아이콘에서 카메라를 허용한 뒤 다시 눌러 주세요.'
           : '시작하지 못했어요: ' + (e && e.message ? e.message : e) + ' (인터넷 연결과 카메라를 확인해 주세요)';
     });
-  $('demo').onclick = () => { $('msg').classList.add('hide'); mode = 'demo'; };
-  if (location.hash === '#demo') $('demo').onclick();
+  $('demo').onclick = () => { $('msg').classList.add('hide'); mode = 'demo'; if (game.pre && /locker/.test(location.hash)) game.pre.start(); };
+  if (/^#demo/.test(location.hash)) $('demo').onclick();
 </script>
 </body>
 </html>
