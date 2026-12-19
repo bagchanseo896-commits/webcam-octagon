@@ -522,6 +522,7 @@
       this.t = 0;
       this.cue = 0;
       this.hbNext = 0;
+      this.oppWave = 0;
       if (phase === 'locker') { this.drill = { n: 0, i: -1, seq: null, wait: 1.5, done: 0, combo: 0 }; }
     }
     // 시험용: 특정 장면으로 바로 간다
@@ -585,7 +586,11 @@
       const ob = this.g.oppBones;
       this.oppReachF = (this.oppReachF || 0) + ((this.oppReach || 0) - (this.oppReachF || 0)) * Math.min(1, dt * 5);
       const reach = this.oppReachF;
-      if (ob) { const A = root.OPP_A !== undefined ? root.OPP_A : -0.55, F = root.OPP_F !== undefined ? root.OPP_F : -0.9; ob.armL.rotation.x = A * reach; ob.armR.rotation.x = A * reach; ob.foreL.rotation.x = F * reach; ob.foreR.rotation.x = F * reach; }
+      if (ob) { const A = root.OPP_A !== undefined ? root.OPP_A : -0.55, F = root.OPP_F !== undefined ? root.OPP_F : -0.9; ob.armL.rotation.x = A * reach; ob.armR.rotation.x = A * reach; ob.foreL.rotation.x = F * reach; ob.foreR.rotation.x = F * reach;
+        // 소개될 때 한 손을 들어 관중에게 인사한다
+        const wv = this.oppWave ? Math.max(0, Math.min(1, (this.t - this.oppWave) / 0.35, (this.oppWave + 2.6 - this.t) / 0.5)) : 0;
+        if (wv > 0) { ob.armR.rotation.x = lerp(0, -1.5, wv) + Math.sin(tt * 7) * 0.12 * wv; ob.foreR.rotation.x = lerp(0, 0.6, wv); }
+      }
     }
 
     // 라커룸: 미트를 친다
@@ -734,7 +739,7 @@
       if (this.phase === 'cage') {
         const cues = [
           [0.3, () => { this.musicSet(0, 7000, 2.5); if (this.flash) this.flash.base = 8; this.caption('', ''); this.speak('여러분, 오늘 밤의 메인 이벤트입니다!', 'ann'); this.caption('MAIN EVENT', 'PFC FIGHT NIGHT'); }],
-          [3.2, () => { this.caption('', ''); this.lower('BLUE', 'M. STEEL', '라이트헤비급 · 18승 3패'); this.flashBurst(50); this.speak('블루 코너, 엠 스틸!', 'ann'); this.roar(0.7, 2.2); }],
+          [3.2, () => { this.caption('', ''); this.lower('BLUE', 'M. STEEL', '라이트헤비급 · 18승 3패'); this.flashBurst(50); this.oppWave = this.t; this.speak('블루 코너, 엠 스틸!', 'ann'); this.roar(0.7, 2.2); }],
           [6.4, () => { this.lower(null); }],
           [6.8, () => { this.lower('RED', 'YOU', '라이트헤비급 · 도전자'); this.flashBurst(90); this.speak('레드 코너, 도전자!', 'ann'); this.roar(1.0, 3.2); this.crowd(0.25, 9000, 0.4); }],
           [10.2, () => { this.lower(null); this.crowd(0.1, 9000, 1.5); this.speak('두 선수, 가운데로', 'ref'); this.caption('', '심판: 두 선수 가운데로'); this.oppS.tz = -1.05; }],
