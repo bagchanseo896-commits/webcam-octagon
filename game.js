@@ -509,7 +509,12 @@
       st.best = Math.max(st.best, h.damage);
       const part = h.zone === 'head' ? 'head' : 'body';
       const rig = this.rig[part];
-      const k = Math.min(1, h.damage / 20);
+      let k = Math.min(1, h.damage / 20);
+      // 타격마다 따로 본다: 스친 정도의 약한 타격은 소리만 나고 상대가 흔들리지 않는다.
+      // 제대로 들어간 강한 타격은 상대를 휘청이게 한다 (물러나고, 고개가 흔들리고, 발이 느려진다)
+      const light = h.damage <= 3;
+      if (light) k *= 0.25;
+      if (h.damage >= 15 && h.zone !== 'leg') this.dazeT = Math.max(this.dazeT || 0, 1.2 + 1.6 * Math.min(1, (h.damage - 15) / 12));
       // 맞은 방향으로 밀린다: 옆에서 들어온 주먹은 고개가 돌아가고, 정면으로 들어온 주먹은 뒤로 젖혀진다
       const lp = this.targets && this.targets.limbs[h.limb];
       const vx = lp && lp.vel ? lp.vel.x : 0, vy = lp && lp.vel ? lp.vel.y : 0, vz = lp && lp.vel ? lp.vel.z : -1;
@@ -520,6 +525,7 @@
       this.rig.flash[part] = 0.35 * k; // 맞은 자리가 살짝 붉어지는 정도만
       this.shake = Math.max(this.shake, 0.006 + 0.022 * k);
       this.hitStop = Math.max(this.hitStop, k > 0.35 ? 0.03 + 0.07 * k : 0);
+      if (light) { this.thud(k, h.zone); this.ui.health(this.combat.health / this.combat.maxHealth); this.ui.hit({ damage: h.damage, zone: h.zoneLabel, type: h.type ? root.MoveDetector.LABELS[h.type] : null, speed: h.speed, screen: this.project(h.point) }); this.ui.stats(st); return; }
       this.fovKick = Math.max(this.fovKick || 0, 2.2 * k);
       // 세게 맞으면 한 발 물러난다
       this.foot.back = Math.min(0.28, this.foot.back + 0.2 * k * (h.zone === 'leg' ? 0.3 : 1));
@@ -769,10 +775,13 @@
       const bob = Math.sin(tt * 2.2) * 0.012;
       // 발놀림: 1~2.5초마다 좌우·앞뒤로 조금씩 자리를 옮기며 나를 따라 돈다 (공격은 하지 않는다)
       const ft = this.foot;
+      this.dazeT = Math.max(0, (this.dazeT || 0) - adt);
+      const dazed = this.dazeT > 0;
+      if (dazed) ft.back = Math.max(ft.back, 0.22); // 휘청이는 동안은 거리를 벌린다
       if (this.koT < 0 && this.calT < 0) {
         ft.next -= adt;
         if (ft.next <= 0) {
-          ft.next = 1.0 + Math.random() * 1.6;
+          ft.next = (1.0 + Math.random() * 1.6) * (dazed ? 1.8 : 1);
           // 내가 옆으로 움직이면 정면을 맞추려고 따라오고, 그 주위에서 조금씩 흔든다
           const px = Math.max(-0.6, Math.min(0.6, cam.position.x * 0.55));
           ft.tx = Math.max(-0.7, Math.min(0.7, px + (Math.random() - 0.5) * 0.36));
@@ -784,7 +793,7 @@
       // 걸음: 목표 자리로 부드럽게 가되 사람 걸음 빠르기(약 0.9m/s)를 넘지 않는다
       ft.vx += ((gx - ft.x) * 26 - ft.vx * 9) * adt;
       ft.vz += ((gz - ft.z) * 26 - ft.vz * 9) * adt;
-      const fsp = Math.hypot(ft.vx, ft.vz), fmax = 0.9 + ft.back * 4;
+      const fsp = Math.hypot(ft.vx, ft.vz), fmax = (dazed ? 0.55 : 0.9) + ft.back * 4;
       if (fsp > fmax) { ft.vx *= fmax / fsp; ft.vz *= fmax / fsp; }
       ft.x += ft.vx * adt; ft.z += ft.vz * adt;
       ft.lean += (ft.vx * 0.09 - ft.lean) * Math.min(1, adt * 8);
@@ -837,7 +846,10 @@
       this.oppHead.rotation.set(-rig.head.y * 0.6, rig.head.x * 0.7, -rig.head.x * 0.45);
       this.oppHead.position.x = rig.head.x * 0.08;
       // 머리는 가만히 있지 않고 조금씩 움직인다 (맞히기 쉬운 고정 표적이 되지 않게, 그러나 과하지 않게)
-      const hsx = this.koT >= 0 ? 0 : Math.sin(tt * 1.3) * 0.02 + Math.sin(tt * 0.47 + 1) * 0.025;
+      const dz2 = Math.min(1, (this.dazeT || 0) / 0.8); // 휘청임: 상체와 고개가 크게 흔들린다
+      const hsx = this.koT >= 0 ? 0 : Math.sin(tt * 1.3) * 0.02 + Math.sin(tt * 0.47 + 1) * 0.025 + dz2 * Math.sin(tt * 3.1) * 0.07;
+      this.oppHead.rotation.x += dz2 * (0.22 + 0.08 * Math.sin(tt * 2.3));
+      this.oppHead.rotation.z += dz2 * 0.18 * Math.sin(tt * 2.7);
       this.oppUpper.rotation.z += -hsx * 0.9;
       this.combat.offset = { x: opp.position.x + hsx * 0.5, y: this.koT >= 0 ? 0 : bob - ft.dip, z: -ft.z };
       // 땀방울

@@ -94,7 +94,7 @@
       this.bone2 = {};
       this.faceD = null; this.faceD0 = null; this.moveOff = 0; this.iris = false; this.distSource = 'body';
       this.faceCal = { h: 92, v: 185 }; // 눈꼬리 사이, 이마~턱 (mm, 홍채로 보정되기 전 평균값)
-      this.sideBase = null; this.sideShift = 0; this.sideHip = null; this.lastMove = undefined;
+      this.sideBase = null; this.sideShift = 0; this.sideHip = null; this.lastMove = undefined; this.sideAmpF = undefined;
       this.handBase = {};
       this.camDist = null;
       this.headHold = null;
@@ -249,7 +249,11 @@
         let side = -(cx - this.sideBase) / this.scale;
         this.sideShift = side;
         if (!this.lockBase) this.sideBase += (cx - this.sideBase) * Math.min(1, dt / 60);
-        head.x += Math.max(-1.2, Math.min(1.2, this.amp(side) - side));
+        // 주먹을 지르는 동안에는 몸이 쏠려도 옆걸음으로 키우지 않는다 (지른 주먹이 옆으로 빗나가지 않게)
+        const sideAmp = Math.max(-1.2, Math.min(1.2, this.amp(side) - side));
+        const punching = this.punchT !== undefined && t - this.punchT < 250;
+        this.sideAmpF = this.sideAmpF === undefined ? sideAmp : this.sideAmpF + (sideAmp - this.sideAmpF) * Math.min(1, dt / (punching ? 1.2 : 0.15));
+        head.x += this.sideAmpF;
         // 평소 위치는 천천히 따라간다. 크게 움직인 동안(피하는 중)에는 거의 멈춘다
         const moved = Math.hypot(head.x, head.y);
         const follow = this.lockBase && !settling ? Math.min(1, dt / 45) : Math.min(1, dt / (moved > 0.08 ? 8 : 1.5));

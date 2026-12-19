@@ -16,7 +16,7 @@
       this.stance = opts.stance || 'orthodox';
       this.zTol = opts.zTol === undefined ? 0.18 : opts.zTol; // 앞뒤 거리는 이만큼 너그럽게 본다 (웹캠은 깊이를 정확히 못 잰다)
       this.guardReach = 0.4; // 어깨에서 이만큼도 뻗지 않은 손은 가드로 보고 타격으로 치지 않는다 (m)
-      this.freeSpeed = opts.freeSpeed || 2.6; // 인식되지 않은 접촉이 타격으로 인정되는 속도 (m/s)
+      this.freeSpeed = opts.freeSpeed || 4.0; // 인식되지 않은 접촉이 타격으로 인정되는 속도 (m/s)
       this.freeTravel = opts.freeTravel || 0.2;
       this.minTravel = 0.16;
       this.pending = {};
@@ -197,7 +197,7 @@
         const dist = (p, z) => Math.hypot(p.x - z.x, p.y - z.y, Math.max(0, Math.abs(p.z - z.z) - tol));
         for (const z of zones) {
           const R = z.r + lr;
-          const wasIn = Math.hypot(prev.x - z.x, prev.y - z.y, Math.max(0, Math.abs(prev.z - z.z) - 0.04)) < R;
+          const wasIn = Math.hypot(prev.x - z.x, prev.y - z.y, prev.z - z.z) < R; // 이미 닿아 있던 것인가 (너그러운 범위가 아니라 실제 닿는 범위로 본다)
           if (wasIn) continue; // 이미 닿아 있던 것은 새 타격이 아니다
           // 이전 위치에서 지금 위치까지 움직인 선분이 부위에 닿았는지 (빠른 주먹이 뚫고 지나가지 않게)
           let k = segLen > 1e-6 ? ((z.x - prev.x) * seg.x + (z.y - prev.y) * seg.y + (z.z - prev.z) * seg.z) / (segLen * segLen) : 0;
