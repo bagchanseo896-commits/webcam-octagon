@@ -6,6 +6,8 @@
 
   // 인식된 훅·어퍼컷·오버핸드는 앞뒤 거리를 이만큼 더 너그럽게 본다 (웹캠은 옆으로 휘두르는 주먹의 깊이를 특히 얕게 잰다)
   const HOOKTOL = typeof process !== 'undefined' && process.env && process.env.HT !== undefined ? +process.env.HT : 0.12;
+  // 인식되지 않은 몸통 접촉은 더 빨라야 맞은 것으로 친다 (팔을 내리거나 몸짓하다 몸통 높이를 지나가는 손이 많다)
+  const BODYFREE = typeof process !== 'undefined' && process.env && process.env.BF !== undefined ? +process.env.BF : 1.0;
   const DEEPXY = !(typeof process !== 'undefined' && process.env && process.env.DXY === '0');
   const JOINT_REACH = 0.16; // 관절 중심에서 팔꿈치·무릎 끝까지 (m)
   const LIMB_R = { arm: 0.065, leg: 0.09 }; // 글러브·발 크기 (반지름, m)
@@ -267,7 +269,7 @@
           const recognized = s && t - s.t < 300 && t - s.t > -150 ? s : null;
           // 타격으로 인식되지 않은 접촉은 더 빠르고 더 길게 움직였을 때만 맞은 것으로 친다 (붙은 거리에서 가드가 닿는 것 제외)
           const relSpeed = bv ? Math.hypot(vel.x - bv.x, vel.y - bv.y, vel.z - bv.z) : speed;
-          if (!recognized && (guarding || Math.min(speed, relSpeed) < this.freeSpeed || Math.hypot(cur.x - first.x, cur.y - first.y, cur.z - first.z) < this.freeTravel)) {
+          if (!recognized && (guarding || Math.min(speed, relSpeed) < this.freeSpeed + (z.name === 'body' ? BODYFREE : 0) || Math.hypot(cur.x - first.x, cur.y - first.y, cur.z - first.z) < this.freeTravel)) {
             // 보류: 인식은 끝까지 친 직후에 오므로, 0.25초 안에 이 팔다리의 타격이 인식되면 그때 맞은 것으로 친다
             if (!this.pending[key] || t - this.pending[key].t > 250) this.pending[key] = { t, z, speed, pt, side: l.side, arm: l.arm };
             continue;
