@@ -115,43 +115,49 @@ for (const n of order) bone[n] = { name: n, parent: rig[n].parent || null, head:
 const AIM = {
   spine_01: [0.02, 0.995, 0.04], spine_02: [0.02, 0.99, 0.1], spine_03: [0, 0.985, 0.15],
   neck_01: [0, 0.97, 0.2], head: [0, 0.975, 0.2],
-  clavicle_l: [0.86, 0.3, 0.38], clavicle_r: [-0.86, 0.3, 0.38],
-  upperarm_l: [0.3, -0.72, 0.62], lowerarm_l: [-0.32, 0.78, 0.5], hand_l: [-0.3, 0.9, 0.25],
-  upperarm_r: [-0.28, -0.9, 0.3], lowerarm_r: [0.36, 0.9, 0.22], hand_r: [0.3, 0.93, 0.1],
+  clavicle_l: [0.86, 0.26, 0.44], clavicle_r: [-0.9, 0.26, 0.34],
+  // 팔꿈치는 갈비뼈 앞으로 모으고, 팔뚝은 거의 세워서 주먹을 광대 높이에 둔다 (앞손은 조금 더 앞)
+  upperarm_l: [0.1, -0.87, 0.47], lowerarm_l: [-0.2, 0.91, 0.36], hand_l: [-0.18, 0.96, 0.22],
+  upperarm_r: [-0.06, -0.93, 0.36], lowerarm_r: [0.24, 0.95, 0.2], hand_r: [0.22, 0.97, 0.1],
   thigh_l: [0.16, -0.9, 0.38], calf_l: [0.02, -0.96, -0.26], foot_l: [0.12, -0.42, 0.9],
   thigh_r: [-0.2, -0.95, -0.18], calf_r: [-0.02, -0.9, -0.42], foot_r: [-0.55, -0.42, 0.72],
 };
 const FINGER_CURL = { '01': 1.25, '02': 1.45, '03': 1.0 }; // 주먹 쥐기 (rad)
-const pose = {}; // 이름 -> { R (세계 회전), p (자세 잡힌 머리 위치) }
-for (const n of order) {
-  const b = bone[n], par = b.parent ? pose[b.parent] : null;
-  const Rp = par ? par.R : I3();
-  // 부모를 따라 움직인 뒤의 머리 위치
-  const p = par ? add(par.p, mv(Rp, sub(b.head, bone[b.parent].head))) : b.head.slice();
-  let R = Rp;
-  const dir = sub(b.tail, b.head);
-  if (AIM[n]) R = mm(fromTo(mv(Rp, dir), AIM[n]), Rp);
-  const fm = /^(index|middle|ring|pinky|thumb)_(0[123])_([lr])$/.exec(n);
-  if (fm) {
-    // 굽히는 축: 손바닥 쪽으로 말리도록, 손등 방향과 손가락 방향에 수직
-    const side = fm[3], hand = bone['hand_' + side];
-    const across = sub(bone['pinky_01_' + side].head, bone['index_01_' + side].head);
-    const palmN = norm(cross(sub(hand.tail, hand.head), across)); // 쉬는 자세 기준
-    let ax = norm(cross(palmN, dir));
-    ax = mul(ax, side === 'r' ? -1 : -1);
-    const ang = (fm[1] === 'thumb' ? 0.45 : 1) * FINGER_CURL[fm[2]] * (process.env.CURL_SIGN ? +process.env.CURL_SIGN : 1);
-    R = mm(Rp, axisAngle(ax, ang)); // 쉬는 자세 축에서 굽힌 뒤 부모 회전을 따른다
-    if (fm[2] !== '01') R = mm(mm(Rp, axisAngle(ax, ang)), I3());
+// 뼈를 자기 축 둘레로 비트는 각도 (rad): 손바닥이 서로 마주 보게
+const ROLL = { lowerarm_l: +(process.env.RL || 0), lowerarm_r: +(process.env.RR || 0) };
+function buildPose(AIMS, ROLLS) {
+  const pose = {}; // 이름 -> { R (세계 회전), p (자세 잡힌 머리 위치) }
+  for (const n of order) {
+    const b = bone[n], par = b.parent ? pose[b.parent] : null;
+    const Rp = par ? par.R : I3();
+    const p = par ? add(par.p, mv(Rp, sub(b.head, bone[b.parent].head))) : b.head.slice();
+    let R = Rp;
+    const dir = sub(b.tail, b.head);
+    if (AIMS[n]) R = mm(fromTo(mv(Rp, dir), AIMS[n]), Rp);
+    if (ROLLS[n]) R = mm(axisAngle(mv(R, dir), ROLLS[n]), R);
+    const fm = /^(index|middle|ring|pinky|thumb)_(0[123])_([lr])$/.exec(n);
+    if (fm) {
+      // 굽히는 축: 손바닥 쪽으로 말리도록, 손등 방향과 손가락 방향에 수직 (쉬는 자세 기준)
+      const side = fm[3], hand = bone['hand_' + side];
+      const across = sub(bone['pinky_01_' + side].head, bone['index_01_' + side].head);
+      const palmN = norm(cross(sub(hand.tail, hand.head), across));
+      const ax = mul(norm(cross(palmN, dir)), side === 'r' ? -1 : 1); // 좌우가 거울상이라 부호가 반대
+      const ang = (fm[1] === 'thumb' ? 0.6 : 1) * FINGER_CURL[fm[2]];
+      R = mm(Rp, axisAngle(ax, ang));
+    }
+    pose[n] = { R, p };
   }
-  pose[n] = { R, p };
+  return pose;
 }
+const pose = buildPose(AIM, ROLL);
+const poseFist = buildPose({}, {}); // 팔은 쉬는 자세 그대로, 주먹만 쥔다 (1인칭 팔용)
 // 손가락은 부모(앞 마디)의 굽힘이 이미 Rp에 들어 있으므로 위 식으로 마디마다 더 말린다.
 
 // 꼭짓점 굽히기 (선형 혼합)
 const nv0 = V.length;
 const vw = new Array(nv0); // 꼭짓점별 [[뼈, 가중치]...]
 for (const n in weightsJ) for (const [vi, w] of weightsJ[n]) (vw[vi] || (vw[vi] = [])).push([n, w]);
-const skinPoint = (v, ws) => {
+const skinWith = (pose, v, ws) => {
   if (!ws || !ws.length) return v.slice();
   let tot = 0; const o = [0, 0, 0];
   for (const [n, w] of ws) {
@@ -161,6 +167,7 @@ const skinPoint = (v, ws) => {
   }
   return tot > 0 ? mul(o, 1 / tot) : v.slice();
 };
+const skinPoint = (v, ws) => skinWith(pose, v, ws);
 const REST = V.map((v) => v.slice());
 const P = V.map((v, i) => skinPoint(v, vw[i]));
 
@@ -215,7 +222,8 @@ subdivide();
   }
 }
 const NV = pts.length;
-const normals = () => {
+const normals = (pts2 = pts) => {
+  const pts = pts2;
   const N = pts.map(() => [0, 0, 0]);
   for (const [a, b, c] of tris) {
     const n = cross(sub(pts[b], pts[a]), sub(pts[c], pts[a]));
@@ -384,14 +392,14 @@ const EYES = [eyeOf('helper-l-eye'), eyeOf('helper-r-eye')];
 const headFwd = mv(pose.head.R, [0, 0, 1]);
 const HEAD_TILT = +Math.atan2(-headFwd[1], headFwd[2]).toFixed(3); // 고개 숙인 각도 (눈알을 같이 돌린다)
 
-function pack(name, pick) {
+function pack(name, pick, pts = PTS, N = NRM, skinned = true, flipW = false) {
   const map = new Map(), vs = [];
   const id = (i) => { if (!map.has(i)) { map.set(i, vs.length); vs.push(i); } return map.get(i); };
   const tl = [[], [], []];
   for (const t of tris) {
     if (!pick(t)) continue;
     const m = mat[t[0]] === mat[t[1]] || mat[t[0]] === mat[t[2]] ? mat[t[0]] : mat[t[1]];
-    tl[m].push(id(t[0]), id(t[1]), id(t[2]));
+    if (flipW) tl[m].push(id(t[0]), id(t[2]), id(t[1])); else tl[m].push(id(t[0]), id(t[1]), id(t[2]));
   }
   const nv = vs.length;
   const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
@@ -414,8 +422,59 @@ function pack(name, pick) {
   const I = big ? new Uint32Array(all) : new Uint16Array(all);
   const b64 = (ta) => Buffer.from(ta.buffer, ta.byteOffset, ta.byteLength).toString('base64');
   console.log(name, '점', nv, '면', all.length / 3);
-  return { name, min: mn.map((x) => +x.toFixed(5)), max: mx.map((x) => +x.toFixed(5)), big, groups: groupsOut, pos: b64(P16), nrm: b64(N8), col: b64(C), bi: b64(BI), bw: b64(BW), idx: b64(I) };
+  const o = { name, min: mn.map((x) => +x.toFixed(5)), max: mx.map((x) => +x.toFixed(5)), big, groups: groupsOut, pos: b64(P16), nrm: b64(N8), col: b64(C), idx: b64(I) };
+  if (skinned) { o.bi = b64(BI); o.bw = b64(BW); }
+  return o;
 }
+const PTS = pts, NRM = N;
+
+// ---------- 8. 1인칭 내 팔다리: 같은 사람 모델에서 마디별로 잘라 낸다 ----------
+// 마디 좌표: 원점 = 마디 시작 관절, y = 마디 방향, z = 기준 방향(팔: 이두 안쪽/손등, 다리: 무릎 앞), x = y × z.
+// 오른쪽을 기준으로 만들고 왼쪽은 게임에서 좌우를 뒤집어 쓴다.
+const restN = normals(rest);
+const restOff = rest.map((p, i) => (offs[i] ? add(p, mul(restN[i], offs[i])) : p));
+const fistPts = rest.map((p, i) => { const q = skinWith(poseFist, p, wts[i]); return offs[i] ? add(q, mul(restN[i], offs[i])) : q; });
+function limbPart(name, re, o, tail, zHint, src, mirror = false, thr = 0.2) {
+  const y = norm(sub(tail, o));
+  const z = norm(sub(zHint, mul(y, dot(zHint, y))));
+  const x = cross(y, z);
+  const lp = new Array(NV), sel = new Uint8Array(NV);
+  for (let i = 0; i < NV; i++) {
+    if (wOf(i, re) < thr) continue;
+    sel[i] = 1;
+    const d = sub(src[i], o);
+    lp[i] = [dot(d, x) * K * (mirror ? -1 : 1), dot(d, y) * K, dot(d, z) * K];
+  }
+  // 이 마디만의 법선
+  const ln = new Array(NV);
+  for (const [a, b, c] of tris) {
+    if (!(sel[a] && sel[b] && sel[c])) continue;
+    const n = mul(cross(sub(lp[b], lp[a]), sub(lp[c], lp[a])), mirror ? -1 : 1);
+    for (const i of [a, b, c]) { if (!ln[i]) ln[i] = [0, 0, 0]; ln[i][0] += n[0]; ln[i][1] += n[1]; ln[i][2] += n[2]; }
+  }
+  for (let i = 0; i < NV; i++) if (ln[i]) ln[i] = norm(ln[i]);
+  const part = pack(name, (t) => sel[t[0]] && sel[t[1]] && sel[t[2]], lp, ln, false, mirror);
+  part.len = +(len(sub(tail, o)) * K).toFixed(4);
+  return part;
+}
+const R_ = (n) => bone[n];
+const handR = R_('hand_r');
+const acrossR = sub(R_('pinky_01_r').head, R_('index_01_r').head);
+let backR = norm(cross(sub(handR.tail, handR.head), acrossR));
+if (backR[1] < 0) backR = mul(backR, -1); // 쉬는 자세에서 손등은 위를 본다
+const FWD = [0, 0, 1], UP = [0, 1, 0];
+const footDir = sub(R_('foot_r').tail, R_('foot_r').head);
+const limbs = {
+  upperarm: limbPart('upperarm', /^upperarm_r$/, R_('upperarm_r').head, R_('upperarm_r').tail, FWD, restOff, true, 0.04), // 어깨 둥근 부분까지 넣어 잘린 면이 화면에 안 보이게
+  forearm: limbPart('forearm', /^lowerarm_r$/, R_('lowerarm_r').head, R_('lowerarm_r').tail, backR, restOff, true),
+  fist: limbPart('fist', /^(hand|index_0\d|middle_0\d|ring_0\d|pinky_0\d|thumb_0\d)_r$/, handR.head, handR.tail, backR, fistPts, true),
+  thigh: limbPart('thigh', /^thigh_r$/, R_('thigh_r').head, R_('thigh_r').tail, FWD, restOff),
+  shin: limbPart('shin', /^calf_r$/, R_('calf_r').head, R_('calf_r').tail, FWD, restOff),
+  foot: limbPart('foot', /^(foot|ball)_r$/, R_('foot_r').head, add(R_('foot_r').head, [footDir[0], 0, footDir[2]]), UP, restOff),
+};
+limbs.fist.len = 0; limbs.foot.len = 0;
+console.log('엄지 쪽 부호 (양수여야 오른손 기준과 맞음):', dot(cross(norm(sub(handR.tail, handR.head)), backR), sub(R_('thumb_01_r').head, handR.head)).toFixed(3));
+
 const isHead = (t) => t.filter((i) => grp(i)[2] > 0.5).length >= 2;
 const body = pack('body', (t) => !isHead(t));
 const head = pack('head', isHead);
@@ -428,7 +487,7 @@ const out = {
   eyes: EYES,
   headTilt: HEAD_TILT,
   parts: [body, head],
-  limbs: old.limbs,
+  limbs,
 };
 fs.writeFileSync(file, '// tools/makehuman.js (상대 선수) 와 tools/sculpt.js (1인칭 팔) 가 만든 파일. 직접 고치지 말 것.\nwindow.FIGHTER_DATA = ' + JSON.stringify(out) + ';\n');
 console.log('저장:', file, (fs.statSync(file).size / 1e6).toFixed(2) + 'MB', '눈', JSON.stringify(EYES), '고개', HEAD_TILT);
