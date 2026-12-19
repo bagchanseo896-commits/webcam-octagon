@@ -17,7 +17,8 @@
   #move { top:64px; left:50%; transform:translateX(-50%); font-size:clamp(22px,3.4vw,44px); font-weight:900; text-shadow:0 2px 0 #000,0 0 18px var(--hit); opacity:0; transition:opacity .5s; white-space:nowrap; }
   #move.show { opacity:1; transition:none; }
   #ko { inset:0; display:none; align-items:center; justify-content:center; font-size:clamp(80px,18vw,240px); font-weight:900; color:#fff; text-shadow:0 0 40px var(--hit),0 8px 0 #000; }
-  #ko.show { display:flex; }
+  #ko.show { display:flex; animation: koFade 7.5s ease-out forwards; }
+  @keyframes koFade { 0% { transform:scale(1.25); opacity:0; } 6% { transform:scale(1); opacity:1; } 30% { transform:scale(1); opacity:1; } 42% { transform:translateY(-22vh) scale(0.38); opacity:0.95; } 100% { transform:translateY(-22vh) scale(0.38); opacity:0.9; } }
   .float { position:fixed; font-weight:900; font-size:30px; color:#fff1a8; text-shadow:0 2px 0 #000; pointer-events:none; transform:translate(-50%,-50%); animation:rise .8s ease-out forwards; white-space:nowrap; }
   .float small { display:block; font-size:14px; color:#fff; text-align:center; }
   @keyframes rise { from { opacity:1; margin-top:0; } to { opacity:0; margin-top:-70px; } }
