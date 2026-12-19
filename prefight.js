@@ -521,6 +521,7 @@
       this.phase = phase;
       this.t = 0;
       this.cue = 0;
+      this.hbNext = 0;
       if (phase === 'locker') { this.drill = { n: 0, i: -1, seq: null, wait: 1.5, done: 0, combo: 0 }; }
     }
     // 시험용: 특정 장면으로 바로 간다
@@ -727,7 +728,7 @@
         if (door) door.rotation.y = (t > 4.6 && t < 7.4 ? 1 : 0) * -1.35 * ease(Math.min((t - 4.6) / 0.7, (7.4 - t) / 0.5, 1));
         if (t > 1.0 && t < 1.2) this.caption('', '관중이 당신을 부릅니다');
         if (t > 3.5 && t < 3.6) this.caption('', '');
-        if (t > 8.4) { this.go('cage'); this.touched = false; this.touchOpen = false; }
+        if (t > 8.4) { this.go('cage'); this.touched = false; this.touchOpen = false; this.hbNext = 0; }
         return;
       }
       if (this.phase === 'cage') {
@@ -744,6 +745,8 @@
           [20.4, () => { this.finish(false); }],
         ];
         while (this.cue < cues.length && t >= cues[this.cue][0]) { cues[this.cue][1](); this.cue++; }
+        // 내 심장 소리: 선수 소개부터 점점 빨라지고 커지다가 '파이트'에서 멈춘다
+        if (t > 6.5 && t < 19.2) this.heart(t);
         if (this.touched && this.touchOpen && !this.touchDoneT) { this.touchDoneT = t; }
         if (this.touchDoneT && t - this.touchDoneT > 1.2 && this.cue < 7) { this.cue = 7; this.touchDoneT = 0; }
         // 코너 → 가운데: 내 자리를 경기 시작 자리(원점)로 옮긴다
@@ -775,6 +778,21 @@
       f.rate = Math.max(f.base || 0, f.rate - dt * 25);
     }
     flashBurst(r) { if (this.flash) this.flash.rate = Math.max(this.flash.rate, r); }
+
+    heart(t) {
+      const g = this.g;
+      if (!g.audio) return;
+      const k = Math.min(1, (t - 6.5) / 12), bpm = 78 + 50 * k;
+      if (this.hbNext && t < this.hbNext) return;
+      this.hbNext = t + 60 / bpm;
+      const now = g.audio.currentTime, v = 0.18 + 0.32 * k;
+      for (const [dt, a] of [[0, 1], [0.16, 0.7]]) {
+        const o = g.audio.createOscillator(), gg = g.audio.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(62, now + dt); o.frequency.exponentialRampToValueAtTime(38, now + dt + 0.12);
+        gg.gain.setValueAtTime(0.0001, now + dt); gg.gain.exponentialRampToValueAtTime(v * a, now + dt + 0.012); gg.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.16);
+        o.connect(gg).connect(g.master); o.start(now + dt); o.stop(now + dt + 0.2);
+      }
+    }
 
     // 내 숨소리: 많이 치고 움직일수록 숨이 거칠고 빨라진다. 주먹을 낼 때마다 짧게 '츳' 하고 내뱉는다
     breathe(limbs, t) {
