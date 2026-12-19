@@ -367,7 +367,7 @@
       const q = (k) => ov.querySelector(`[data-k="${k}"]`);
       this.el = { fade: q('fade'), cap: q('cap'), sub: q('sub'), lower: q('lower'), skip: q('skip') };
       this.el.skip.onclick = () => this.skip();
-      addEventListener('keydown', (e) => { if (e.key === 'Enter' && this.active) this.skip(); });
+      addEventListener('keydown', (e) => { if (e.key === 'Enter' && this.active) { e.preventDefault(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); this.skip(); } }, true);
     }
     caption(text, sub) {
       const c = this.el.cap, s = this.el.sub;
