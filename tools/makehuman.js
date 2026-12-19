@@ -147,7 +147,7 @@ function buildPose(AIMS, ROLLS) {
         // 엄지는 손바닥 쪽으로 접어 검지 위에 얹는다: 첫 마디는 손 방향 축으로 돌리고, 나머지는 조금만 굽힌다
         const hd = norm(sub(hand.tail, hand.head));
         const sg = (side === 'r' ? 1 : -1) * -1;
-        R = fm[2] === '01' ? mm(Rp, mm(axisAngle(hd, 0.9 * sg), axisAngle(ax, 0.25))) : mm(Rp, axisAngle(ax, 0.55));
+        R = fm[2] === '01' ? mm(Rp, mm(axisAngle(hd, 1.3 * sg), axisAngle(ax, 0.45))) : mm(Rp, axisAngle(ax, 0.9));
       } else {
         R = mm(Rp, axisAngle(ax, FINGER_CURL[fm[2]]));
       }
@@ -253,6 +253,32 @@ const mat = new Uint8Array(NV);
 const col = pts.map(() => [0, 0, 0]);
 const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const offs = new Float32Array(NV);
+// 천(반바지)과 글러브의 경계가 삼각형 모서리를 따라 톱니처럼 보이지 않게, 경계선 위로 가까운 점을 옮겨 붙인다
+const SH_TOP = hipY + 0.085, SH_BOT = hipY - 0.2;
+const shortsF = new Float32Array(NV), gloveF = new Float32Array(NV), gloveA = new Float32Array(NV);
+const wristOf = (r) => { const a = bone.hand_l.head, b = bone.hand_r.head; return Math.min(Math.hypot(r[0] - a[0], r[1] - a[1], r[2] - a[2]), Math.hypot(r[0] - b[0], r[1] - b[1], r[2] - b[2])); };
+for (let i = 0; i < NV; i++) {
+  const r = rest[i];
+  shortsF[i] = wOf(i, /arm|hand|clavicle|index|middle|ring|pinky|thumb/) < 0.05 ? Math.min(SH_TOP - r[1], r[1] - SH_BOT) : -1;
+  gloveA[i] = wOf(i, /^hand_|_01_|thumb_0[23]/) - 0.45;
+  gloveF[i] = Math.max(gloveA[i], wOf(i, /lowerarm|^hand_/) > 0.5 ? 0.06 - wristOf(r) : -1);
+}
+const snapField = (F) => {
+  const moved = new Uint8Array(NV);
+  const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  for (const tri of tris) for (let e = 0; e < 3; e++) {
+    const a = tri[e], b = tri[(e + 1) % 3];
+    if (F[a] * F[b] >= 0) continue;
+    const t = F[a] / (F[a] - F[b]);
+    const v = Math.abs(F[a]) < Math.abs(F[b]) ? a : b;
+    if (moved[v] || Math.min(t, 1 - t) > 0.5) continue;
+    const q = lerp3(pts[a], pts[b], t), q0 = lerp3(rest[a], rest[b], t);
+    pts[v] = q; rest[v] = q0; F[v] = 0; moved[v] = 1;
+  }
+};
+snapField(shortsF);
+snapField(gloveF);
+N = normals();
 for (let i = 0; i < NV; i++) {
   const r = rest[i];
   const armW = wOf(i, /arm|hand|clavicle|index|middle|ring|pinky|thumb/);
@@ -260,21 +286,20 @@ for (let i = 0; i < NV; i++) {
   // 피부색은 사진 질감에서 온다. 꼭짓점 색은 흰색(음영만 나중에 곱한다)
   let c = [255, 255, 255];
   // 반바지: 허리 아래 ~ 허벅지 중간 (몸에 붙는 격투기 반바지)
-  const top = hipY + 0.085, bot = hipY - 0.2;
-  if (armW < 0.05 && r[1] < top && r[1] > bot) {
+  const top = SH_TOP, bot = SH_BOT;
+  if (shortsF[i] >= 0) {
     mat[i] = MAT.cloth;
     const side = Math.abs(r[0]) > 0.115 && Math.abs(r[2]) < 0.05;
     c = r[1] > top - 0.035 ? [150, 20, 24] : side ? [150, 20, 24] : [18, 18, 20];
     if (r[1] < bot + 0.012) c = [150, 20, 24];
     offs[i] = 0.004;
   }
-  // 글러브 (손등·손바닥·첫 마디) 와 손목 띠
-  const wr = bone.hand_l.head, wl = bone.hand_r.head;
-  const dWrist = Math.min(Math.hypot(r[0] - wr[0], r[1] - wr[1], r[2] - wr[2]), Math.hypot(r[0] - wl[0], r[1] - wl[1], r[2] - wl[2]));
-  if (handW > 0.45 || (fingW + wOf(i, /^hand_/) > 0.5 && handW > 0.25)) {
-    mat[i] = MAT.glove; c = [168, 22, 26]; offs[i] = 0.007;
-  } else if (wOf(i, /lowerarm|^hand_/) > 0.5 && dWrist < 0.06) {
-    mat[i] = MAT.glove; c = dWrist < 0.035 ? [168, 22, 26] : [20, 20, 22]; offs[i] = 0.005;
+  // 글러브 (손등·손바닥·첫 마디·엄지) 와 손목 띠
+  if (gloveF[i] >= 0) {
+    const dWrist = wristOf(r), hand = gloveA[i] >= -0.02;
+    mat[i] = MAT.glove;
+    c = hand || dWrist < 0.035 ? [168, 22, 26] : [20, 20, 22];
+    offs[i] = hand ? 0.007 : 0.005;
   }
   col[i] = c;
 }
@@ -299,7 +324,8 @@ N = normals();
   }
   for (let i = 0; i < NV; i++) {
     if (mat[i] !== MAT.skin) continue;
-    const ao = 1 - Math.min(0.2, Math.max(0, cav[i]) * 2.2) - 0.07 * Math.max(0, -N[i][1]);
+    const hk = wOf(i, /^head$/) > 0.5 ? 0.3 : 1; // 얼굴(특히 눈두덩)은 덜 어둡게
+    const ao = 1 - (Math.min(0.2, Math.max(0, cav[i]) * 2.2) + 0.07 * Math.max(0, -N[i][1])) * hk;
     const hi = Math.min(0.08, Math.max(0, -cav[i]) * 2);
     col[i] = col[i].map((x) => Math.min(255, x * Math.min(1, ao + hi)));
   }
@@ -355,21 +381,23 @@ const HEAD_TILT = +Math.atan2(-headFwd[1], headFwd[2]).toFixed(3); // 고개 숙
 
 // M: { tris, triUV, col, mat, grpOf } — 기본은 몸 전체, 머리카락·눈썹 같은 덧붙이는 조각은 따로 준다
 function pack(name, pick, pts = PTS, N = NRM, skinned = true, flipW = false, M = MAIN) {
-  const map = new Map(), vs = [], vu = [];
+  const map = new Map(), vs = [], vu = [], vm = [];
   const q16 = (x) => Math.min(65535, Math.max(0, Math.round(x * 65535)));
-  const id = (i, uv) => {
+  // 같은 점이라도 재질이 다른 면에서는 따로 둔다 (경계에서 천 색이 피부로 번지지 않게)
+  const id = (i, uv, m) => {
     const u = q16(uv[0] - Math.floor(uv[0])), v = q16(uv[1] - Math.floor(uv[1]));
-    const key = i + '|' + u + '|' + v;
-    if (!map.has(key)) { map.set(key, vs.length); vs.push(i); vu.push(u, v); }
+    const key = i + '|' + u + '|' + v + '|' + m;
+    if (!map.has(key)) { map.set(key, vs.length); vs.push(i); vu.push(u, v); vm.push(m); }
     return map.get(key);
   };
   const tl = [[], [], []];
   M.tris.forEach((t, k) => {
     if (!pick(t)) return;
     const mt = M.mat;
-    const m = mt[t[0]] === mt[t[1]] || mt[t[0]] === mt[t[2]] ? mt[t[0]] : mt[t[1]];
+    // 세 점이 모두 같은 천/글러브일 때만 그 재질, 아니면 피부
+    const m = mt[t[0]] === mt[t[1]] && mt[t[0]] === mt[t[2]] ? mt[t[0]] : 0;
     const u = M.triUV[k];
-    const a = id(t[0], u[0]), b = id(t[1], u[1]), c = id(t[2], u[2]);
+    const a = id(t[0], u[0], m), b = id(t[1], u[1], m), c = id(t[2], u[2], m);
     if (flipW) tl[m].push(a, c, b); else tl[m].push(a, b, c);
   });
   const nv = vs.length;
@@ -380,7 +408,7 @@ function pack(name, pick, pts = PTS, N = NRM, skinned = true, flipW = false, M =
     for (let a = 0; a < 3; a++) {
       P16[n * 3 + a] = Math.round(((pts[i][a] - mn[a]) / (mx[a] - mn[a] || 1)) * 65535);
       N8[n * 3 + a] = Math.round(N[i][a] * 127);
-      C[n * 3 + a] = Math.round(Math.min(255, Math.max(0, M.col[i][a])));
+      C[n * 3 + a] = vm[n] === 0 && M.mat[i] !== 0 ? 235 : Math.round(Math.min(255, Math.max(0, M.col[i][a])));
     }
     const g = M.grpOf(i);
     const ord = [0, 1, 2].sort((a, b) => g[b] - g[a]);
@@ -394,7 +422,14 @@ function pack(name, pick, pts = PTS, N = NRM, skinned = true, flipW = false, M =
   const b64 = (ta) => Buffer.from(ta.buffer, ta.byteOffset, ta.byteLength).toString('base64');
   console.log(name, '점', nv, '면', all.length / 3);
   const o = { name, min: mn.map((x) => +x.toFixed(5)), max: mx.map((x) => +x.toFixed(5)), big, groups: groupsOut, pos: b64(P16), nrm: b64(N8), col: b64(C), uv: b64(new Uint16Array(vu)), idx: b64(I) };
-  if (skinned) { o.bi = b64(BI); o.bw = b64(BW); }
+  if (M.skin4) {
+    const B4 = new Uint8Array(nv * 4), W4 = new Uint8Array(nv * 4);
+    vs.forEach((i, n) => {
+      const l = M.skin4(i).sort((a, b) => b[1] - a[1]).slice(0, 4), t = l.reduce((x, y) => x + y[1], 0) || 1;
+      l.forEach(([bi, w], k) => { B4[n * 4 + k] = bi; W4[n * 4 + k] = Math.round((w / t) * 255); });
+    });
+    o.bi4 = b64(B4); o.bw4 = b64(W4);
+  } else if (skinned) { o.bi = b64(BI); o.bw = b64(BW); }
   return o;
 }
 const PTS = pts, NRM = N;
@@ -445,6 +480,25 @@ const limbs = {
   foot: limbPart('foot', /^(foot|ball)_r$/, R_('foot_r').head, add(R_('foot_r').head, [footDir[0], 0, footDir[2]]), UP, restOff),
 };
 limbs.fist.len = 0; limbs.foot.len = 0;
+
+// 손가락이 움직이는 내 손: 손 뼈대(손바닥 + 손가락 마디 15개)에 묶인 실제 손 모델.
+// 게임에서는 웹캠이 잡은 손 관절 21개(a -> b)로 뼈를 하나씩 놓는다.
+const restK = restOff.map((q) => mul(q, K));
+const HAND_DEF = [['hand', 0, 9, 'middle_01'], ['thumb_01', 1, 2], ['thumb_02', 2, 3], ['thumb_03', 3, 4]];
+['index', 'middle', 'ring', 'pinky'].forEach((f, k) => { for (let j = 0; j < 3; j++) HAND_DEF.push([f + '_0' + (j + 1), 5 + k * 4 + j, 6 + k * 4 + j]); });
+const hands = {};
+for (const [sd, key] of [['l', 'left'], ['r', 'right']]) {
+  const nm = (n) => n + '_' + sd;
+  const defs = HAND_DEF.map(([n, a, b, to]) => ({ name: n, a, b, head: mul(bone[nm(n)].head, K).map((x) => +x.toFixed(5)), tail: mul(to ? bone[nm(to)].head : bone[nm(n)].tail, K).map((x) => +x.toFixed(5)) }));
+  const idx = {}; defs.forEach((d, k) => { idx[nm(d.name)] = k; });
+  const wr = bone[nm('hand')].head;
+  const palm = norm(cross(sub(bone[nm('index_01')].head, wr), sub(bone[nm('pinky_01')].head, wr)));
+  const re = new RegExp('^(hand|index_0\\d|middle_0\\d|ring_0\\d|pinky_0\\d|thumb_0\\d)_' + sd + '$');
+  const sel = new Uint8Array(NV);
+  for (let i = 0; i < NV; i++) if (wOf(i, re) >= 0.2) sel[i] = 1;
+  const M = { tris, triUV, col, mat, grpOf: () => [1, 0, 0], skin4: (i) => { const m = new Map(); for (const [n, w] of wts[i]) { const k = idx[n] === undefined ? 0 : idx[n]; m.set(k, (m.get(k) || 0) + w); } return [...m.entries()]; } };
+  hands[key] = { bones: defs, palm: palm.map((x) => +x.toFixed(4)), part: pack('hand_' + key, (t) => sel[t[0]] && sel[t[1]] && sel[t[2]], restK, restN, false, false, M) };
+}
 console.log('엄지 쪽 부호 (양수여야 오른손 기준과 맞음):', dot(cross(norm(sub(handR.tail, handR.head)), backR), sub(R_('thumb_01_r').head, handR.head)).toFixed(3));
 
 const isHead = (t) => t.filter((i) => grp(i)[2] > 0.5).length >= 2;
@@ -507,6 +561,7 @@ const out = {
   headTilt: HEAD_TILT,
   parts: [body, head],
   limbs,
+  hands,
   extras,
   skinTex: 'skin',
 };

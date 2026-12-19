@@ -190,6 +190,13 @@
         for (let i = 0; i < nv * 2; i++) uv[i] = u16[i] / 65535;
         g.setAttribute('uv', new T.BufferAttribute(uv, 2));
       }
+      if (part.bi4) {
+        const b4 = bytes(part.bi4), w4 = bytes(part.bw4);
+        const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
+        for (let i = 0; i < nv * 4; i++) { si[i] = b4[i]; sw[i] = w4[i] / 255; }
+        g.setAttribute('skinIndex', new T.BufferAttribute(si, 4));
+        g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4));
+      }
       if (part.bi) {
         const bi = bytes(part.bi), bw = bytes(part.bw);
         const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
@@ -251,7 +258,7 @@
         const seg2 = part(arm ? 'upperarm' : 'thigh', left);
         const joint = new T.Object3D();
         this.me[key] = { end, seg, seg2, joint, pos: new T.Vector3(), mid: new T.Vector3(), root: new T.Vector3(), hint: new T.Vector3(0, 0, -1), has: false };
-        if (arm) this.me[key].hand = this.buildHand(flat, gloveFlat);
+        if (arm) this.me[key].hand = (root.FIGHTER_DATA.hands && this.buildHandRig(left ? 'left' : 'right', mats)) || this.buildHand(flat, gloveFlat);
       }
       const ring = new T.RingGeometry(0.05, 0.075, 24);
       for (let i = 0; i < 6; i++) {
@@ -260,6 +267,65 @@
         this.scene.add(m);
         this.sparks.push({ m, t: 1 });
       }
+    }
+
+    // 뼈 틀: 원점 a, y = a->b, z = 손바닥 법선(n)에서 y 성분을 뺀 것, x = y × z
+    handFrame(out, a, b, n, sx, sy) {
+      const y = this.tmpA.subVectors(b, a);
+      const len = y.length() || 1e-5;
+      y.multiplyScalar(1 / len);
+      const z = this.tmpB.copy(n).addScaledVector(y, -n.dot(y));
+      if (z.lengthSq() < 1e-8) z.set(0, 0, 1);
+      z.normalize();
+      const x = this.tmpC.crossVectors(y, z);
+      out.makeBasis(x, y, z);
+      if (sx !== undefined) { const e = out.elements; for (let i = 0; i < 3; i++) { e[i] *= sx; e[4 + i] *= sy; e[8 + i] *= sx; } }
+      out.setPosition(a);
+      return len;
+    }
+
+    // 손가락이 움직이는 내 손 (실제 손 모델): 웹캠의 손 관절 21개로 손 뼈 16개를 직접 놓는다
+    buildHandRig(side, mats) {
+      const T = this.T, D = root.FIGHTER_DATA.hands[side];
+      if (!D) return null;
+      const g = this.partGeometry(D.part);
+      const mesh = new T.SkinnedMesh(g, D.part.groups.map((gr) => mats[gr.mat]));
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      const n = new T.Vector3().fromArray(D.palm), a = new T.Vector3(), b = new T.Vector3(), M = new T.Matrix4();
+      const bones = [], inv = [], rest = [];
+      for (const d of D.bones) {
+        const bone = new T.Bone();
+        bone.matrixAutoUpdate = false;
+        this.scene.add(bone);
+        const len = this.handFrame(M, a.fromArray(d.head), b.fromArray(d.tail), n);
+        bone.matrix.copy(M);
+        bone.updateMatrixWorld(true);
+        bones.push(bone);
+        inv.push(M.clone().invert());
+        rest.push(len);
+      }
+      mesh.bind(new T.Skeleton(bones, inv), new T.Matrix4());
+      const dummy = () => new T.Object3D();
+      const pts = []; for (let i = 0; i < 21; i++) pts.push(new T.Vector3());
+      return { g: mesh, joints: pts.map(dummy), bones: [], pad: dummy(), kn: dummy(), pts, rig: { bones, def: D.bones, rest, n: new T.Vector3(), u: new T.Vector3(), v: new T.Vector3() } };
+    }
+
+    poseHandRig(hand) {
+      const P = hand.pts, r = hand.rig;
+      r.u.subVectors(P[5], P[0]); r.v.subVectors(P[17], P[0]);
+      r.n.crossVectors(r.u, r.v);
+      if (r.n.lengthSq() < 1e-10) return;
+      r.n.normalize();
+      const s = Math.min(1.4, Math.max(0.7, P[9].distanceTo(P[0]) / r.rest[0])); // 내 손 크기에 맞춘 굵기
+      r.def.forEach((d, k) => {
+        const bone = r.bones[k];
+        const len = P[d.a].distanceTo(P[d.b]);
+        this.handFrame(bone.matrix, P[d.a], P[d.b], r.n, s, Math.min(1.8, Math.max(0.4, len / r.rest[k])));
+        bone.matrixWorldNeedsUpdate = true;
+      });
     }
 
     // 손가락이 움직이는 손: 관절 21개를 마디마다 굵기가 다른 손가락으로 잇고, 손등에 오픈핑거 글러브를 씌운다
@@ -499,6 +565,7 @@
               m.hand.joints[i].position.copy(m.hand.pts[i]);
             }
             for (const b of m.hand.bones) this.setLimb(b.m, m.hand.pts[b.a], m.hand.pts[b.b]);
+            if (m.hand.rig) this.poseHandRig(m.hand);
             // 손등 방향을 구해 글러브 패드를 얹는다
             const P = m.hand.pts, A = this.tmpA, B = this.tmpB, N = this.tmpC;
             A.subVectors(P[5], P[0]); B.subVectors(P[17], P[0]);
