@@ -732,7 +732,7 @@
           else if (dist < minR) { m.root.copy(m.pos).addScaledVector(dv, -minR); dist = minR; }
           const pole = this.tmpB.subVectors(m.mid, m.root);
           pole.addScaledVector(dv, -pole.dot(dv));
-          if (pole.lengthSq() > 0.0009) m.pole.lerp(pole.normalize(), 0.45).normalize();
+          if (pole.lengthSq() > 0.0009) m.pole.lerp(pole.normalize(), 1 - Math.exp(-dt * 20)).normalize(); // 팔꿈치 방향은 떨림이 커서 조금 천천히 따라간다
           m.pole.addScaledVector(dv, -m.pole.dot(dv));
           if (m.pole.lengthSq() < 1e-6) m.pole.set(0, -1, 0).addScaledVector(dv, dv.y);
           m.pole.normalize();
