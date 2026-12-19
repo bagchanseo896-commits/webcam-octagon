@@ -550,7 +550,7 @@
         for (const h of hs) this.onHit(h);
         if (this.pre && this.pre.phase === 'fight' && this.coachOn !== false) this.pre.corner(o.limbs, t, hs);
         if (this.pre && this.pre.phase === 'fight') this.pre.breathe(o.limbs, t);
-      }
+      } else if (this.koT >= 0 && this.pre && this.pre.phase === 'fight') this.pre.corner(o.limbs, t, []); // KO 뒤 두 손 들기
       this.targets = o;
     }
 

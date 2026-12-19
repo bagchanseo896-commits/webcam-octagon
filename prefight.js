@@ -826,7 +826,16 @@
     corner(limbs, t, hits) {
       const g = this.g, c = this.cs || (this.cs = { say: t + 6000, low: 0, idle: t, ext: 0, streak: [], prevT: t });
       const dt = Math.min(0.2, (t - c.prevT) / 1000); c.prevT = t;
-      if (g.koT >= 0 || g.calT >= 0) { c.idle = t; c.low = 0; return; }
+      if (g.koT >= 0) {
+        // KO 뒤에 두 손을 번쩍 들면 관중이 더 크게 환호한다
+        const L0 = limbs.leftHand, R0 = limbs.rightHand;
+        if (!c.cheered && g.koT > 0.8 && L0 && R0 && L0.visible && R0.visible && L0.pos.y > 0.08 && R0.pos.y > 0.08) {
+          c.cheered = true; this.roar(1.4, 3.5); this.crowd(0.32, 9000, 0.3); this.flashBurst(180);
+        }
+        c.idle = t; c.low = 0; return;
+      }
+      c.cheered = false;
+      if (g.calT >= 0) { c.idle = t; c.low = 0; return; }
       const L = limbs.leftHand, R = limbs.rightHand;
       if (!L || !R || !L.visible || !R.visible) return;
       const fast = (L.speed || 0) > 2.5 || (R.speed || 0) > 2.5;
