@@ -246,9 +246,19 @@
       // 위팔과 어깨는 눈 바로 옆에 있어서 그대로 그리면 화면 가장자리를 크게 가린다: 카메라에서 32cm 안쪽은 그리지 않는다
       this.nearClip = new T.Plane(new T.Vector3(0, 0, -1), 0);
       this.renderer.localClippingEnabled = true;
-      const upMats = mats.map((m) => { const c = m.clone(); c.clippingPlanes = [this.nearClip]; return c; });
+      const upMats = mats.map((m) => { const c = m.clone(); c.clippingPlanes = [this.nearClip]; c.side = T.DoubleSide; return c; });
       const geo = {};
       for (const k in D) geo[k] = this.partGeometry(D[k]);
+      // 위팔 조각에는 어깨와 가슴 살이 넓게 붙어 있어서 1인칭에서는 팔 옆에 지느러미처럼 튀어나온다: 팔 굵기로 다듬는다
+      if (geo.upperarm) {
+        const pa = geo.upperarm.attributes.position;
+        for (let i = 0; i < pa.count; i++) {
+          const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i), r = Math.hypot(x, z), rm = 0.072;
+          if (y < 0.16 && r > rm) pa.setXYZ(i, (x * rm) / r, Math.max(y, -0.03), (z * rm) / r);
+          else if (y < -0.03) pa.setY(i, -0.03);
+        }
+        pa.needsUpdate = true;
+      }
       const part = (name, flip) => {
         const m = new T.Mesh(geo[name], D[name].groups.map((gr) => (name === 'upperarm' ? upMats : mats)[gr.mat]));
         m.userData.len = D[name].len || 0;
@@ -281,6 +291,9 @@
         m.capE = new T.Mesh(capGeo, capMatS); m.capS = new T.Mesh(capGeo, capMatS);
         m.capE.scale.setScalar(0.046); m.capS.scale.set(0.062, 0.075, 0.062);
         for (const c of [m.capE, m.capS]) { c.visible = false; c.castShadow = true; c.frustumCulled = false; this.scene.add(c); }
+        // 위팔이 잘린 자리를 막는 살색 단면 (속이 빈 조각으로 보이지 않게)
+        m.cut = new T.Mesh(new T.CircleGeometry(1, 24), new T.MeshBasicMaterial({ color: new T.Color(0.33, 0.21, 0.16), side: T.DoubleSide }));
+        m.cut.visible = false; m.cut.frustumCulled = false; this.scene.add(m.cut);
         m.L1 = m.seg2.userData.len || 0.28; m.L2 = m.seg.userData.len || 0.266;
         m.pole = new T.Vector3(left0(key) ? -0.5 : 0.5, -0.8, 0.2).normalize();
       }
@@ -677,7 +690,7 @@
         const show = !!(l && l.visible && (l.arm || l.pos.y > -EYE + 0.3));
         m.end.visible = m.seg.visible = m.seg2.visible = m.joint.visible = show;
         if (m.capE) m.capE.visible = m.capS.visible = show;
-        if (!show) { m.has = false; if (m.hand) m.hand.g.visible = false; continue; }
+        if (!show) { m.has = false; if (m.hand) m.hand.g.visible = false; if (m.cut) m.cut.visible = false; continue; }
         const tp = this.tmpV.set(l.pos.x, l.pos.y + EYE, l.pos.z);
         // 글러브와 발은 상대 몸을 뚫고 들어가지 않는다: 닿은 자리에서 멈춘다
         if (this.koT < 0) {
@@ -719,6 +732,23 @@
           const ahead = this.tmpC.subVectors(m.mid, cam.position).dot(this.nearClip.normal);
           m.seg2.visible = m.capS.visible = ahead > 0.42;
           m.capE.visible = ahead > 0.34;
+          // 위팔이 잘리는 면에 단면을 놓는다
+          m.cut.visible = false;
+          if (m.seg2.visible) {
+            const n = this.nearClip.normal, dr = this.tmpC.subVectors(m.root, cam.position).dot(n) - 0.32, dm = ahead - 0.32;
+            if (dr < 0 && dm > 0) {
+              const k = dr / (dr - dm), ax2 = this.tmpB.subVectors(m.mid, m.root).normalize(), cs = Math.max(0.3, Math.abs(ax2.dot(n)));
+              m.cut.position.copy(m.root).lerp(m.mid, k).addScaledVector(n, 0.002);
+              // 단면은 팔 축이 기운 쪽으로 길어진 타원이다
+              const side = this.tmpA.copy(ax2).addScaledVector(n, -ax2.dot(n));
+              if (side.lengthSq() < 1e-6) side.set(1, 0, 0); side.normalize();
+              const upv = this.tmpC.crossVectors(n, side).normalize();
+              this.mat4 = this.mat4 || new this.T.Matrix4();
+              m.cut.quaternion.setFromRotationMatrix(this.mat4.makeBasis(side, upv, n));
+              m.cut.scale.set(0.05 / cs, 0.05, 1);
+              m.cut.visible = true;
+            }
+          }
           bend.copy(m.root).add(m.pos).multiplyScalar(0.5).sub(m.mid);
           if (bend.lengthSq() > 0.0004) m.hint.lerp(bend.normalize(), 0.3).normalize(); else m.hint.lerp(this.hintArm, 0.1).normalize();
           this.setLimbTo(m.seg2, m.root, m.mid, m.hint); // 이두가 접히는 안쪽을 향한다

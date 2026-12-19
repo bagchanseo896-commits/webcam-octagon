@@ -19,6 +19,7 @@
       this.freeSpeed = opts.freeSpeed || 4.0; // 인식되지 않은 접촉이 타격으로 인정되는 속도 (m/s)
       this.freeTravel = opts.freeTravel || 0.2;
       this.minTravel = 0.16;
+      this.sweep = opts.sweep === undefined ? true : opts.sweep;
       this.pending = {};
       this.late = []; // 최근 0.2초 동안 이만큼은 움직였어야 타격 (m)
       this.maxHealth = 100;
@@ -182,6 +183,34 @@
         }
         if (!l.visible || !prev || t - prev.t > 250 || t <= prev.t) continue;
         if (t - (this.lastHit[key] || -1e9) < this.cooldownMs) continue;
+        // 인식된 타격인데 아직 맞은 것으로 잡히지 않았으면, 방금 지나온 궤적 전체로 다시 본다.
+        // (가까이서 찬 발이나 빠른 주먹은 한 프레임 사이에 상대 자리를 지나쳐 버려서 위 판정에 안 걸릴 수 있다)
+        const rs = this.strike[key];
+        if (this.sweep && rs && !rs.swept && t - rs.t >= 0 && t - rs.t <= 140 && tr.length >= 3) {
+          rs.swept = true;
+          const lr0 = l.arm ? LIMB_R.arm : LIMB_R.leg;
+          let sp = 0, best = null, bd = 1e9, bp = null;
+          for (let i = 1; i < tr.length; i++) {
+            const dt = (tr[i].t - tr[i - 1].t) / 1000;
+            if (dt > 0) sp = Math.max(sp, Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y, tr[i].z - tr[i - 1].z) / dt);
+          }
+          sp = Math.min(sp, 9);
+          const first0 = tr[0];
+          if (sp >= this.minSpeed && Math.hypot(cur.x - first0.x, cur.y - first0.y, cur.z - first0.z) >= this.minTravel) {
+            for (const p of tr) for (const z of zones) {
+              const d = Math.hypot(p.x - z.x, p.y - z.y, p.z >= z.z ? Math.max(0, p.z - z.z - this.zTol) : Math.max(0, z.z - p.z - 0.9)) - z.r - lr0;
+              if (d < bd) { bd = d; best = z; bp = p; }
+            }
+            if (best && bd < 0) {
+              let damage = Math.round(Math.min(22, Math.max(1, (sp - 0.5) * 3.2)) * best.mult * (l.arm ? 1 : 1.3) * 1.2);
+              this.health = Math.max(0, this.health - damage);
+              this.lastHit[key] = t;
+              this.pending[key] = null;
+              hits.push({ limb: key, side: l.side, arm: l.arm, zone: best.name, zoneLabel: best.label, speed: sp, damage, point: { x: bp.x, y: bp.y, z: Math.max(bp.z, best.z) }, type: rs.type, open: false, t, ko: this.health <= 0 });
+              continue;
+            }
+          }
+        }
         const seg = { x: cur.x - prev.x, y: cur.y - prev.y, z: cur.z - prev.z };
         const segLen = Math.hypot(seg.x, seg.y, seg.z);
         // 속도는 약 0.1초 전 위치와 비교해 잰다 (한 프레임의 떨림이 타격으로 잡히지 않게)
