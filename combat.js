@@ -110,8 +110,8 @@
     guessType(l, vel, z) {
       const ax = Math.abs(vel.x), ay = Math.abs(vel.y), az = Math.abs(vel.z);
       if (!l.arm) {
+        if (az > ax * 1.3) return 'front_kick'; // 곧게 밀어 찬 것
         if (z.name === 'leg') return 'low_kick';
-        if (az > ax * 1.3) return 'front_kick';
         return z.name === 'head' ? 'high_kick' : 'middle_kick';
       }
       const lead = l.side === (this.stance === 'southpaw' ? 'right' : 'left');
