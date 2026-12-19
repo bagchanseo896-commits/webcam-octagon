@@ -13,8 +13,11 @@
       this.assist = opts.assist === undefined ? 0.5 : opts.assist;
       this.minSpeed = 1.8; // 이보다 느리게 닿으면 타격이 아니라 그냥 닿은 것 (m/s)
       this.cooldownMs = 280;
+      this.stance = opts.stance || 'orthodox';
+      this.zTol = opts.zTol === undefined ? 0.18 : opts.zTol; // 앞뒤 거리는 이만큼 너그럽게 본다 (웹캠은 깊이를 정확히 못 잰다)
+      this.guardReach = 0.4; // 어깨에서 이만큼도 뻗지 않은 손은 가드로 보고 타격으로 치지 않는다 (m)
       this.freeSpeed = opts.freeSpeed || 2.6; // 인식되지 않은 접촉이 타격으로 인정되는 속도 (m/s)
-      this.freeTravel = opts.freeTravel || 0.22;
+      this.freeTravel = opts.freeTravel || 0.2;
       this.minTravel = 0.16;
       this.pending = {};
       this.late = []; // 최근 0.2초 동안 이만큼은 움직였어야 타격 (m)
@@ -35,9 +38,9 @@
     zones() {
       const o = this.offset, z = -this.oppDist + o.z;
       return [
-        { name: 'head', label: '머리', x: o.x, y: -0.02 + o.y, z, r: 0.13, mult: 1.6 },
-        { name: 'body', label: '몸통', x: o.x, y: -0.36 + o.y, z, r: 0.2, mult: 1.0 },
-        { name: 'body', label: '몸통', x: o.x, y: -0.6 + o.y, z, r: 0.18, mult: 1.0 },
+        { name: 'head', label: '머리', x: o.x, y: -0.02 + o.y, z, r: 0.15, mult: 1.6 },
+        { name: 'body', label: '몸통', x: o.x, y: -0.36 + o.y, z, r: 0.22, mult: 1.0 },
+        { name: 'body', label: '몸통', x: o.x, y: -0.6 + o.y, z, r: 0.2, mult: 1.0 },
         { name: 'leg', label: '다리', x: o.x - 0.11, y: -1.02, z, r: 0.13, mult: 0.6 },
         { name: 'leg', label: '다리', x: o.x + 0.11, y: -1.02, z, r: 0.13, mult: 0.6 },
         // 무릎 아래 (로우킥·카프킥이 들어가는 높이)
@@ -101,6 +104,21 @@
         l.assisted = true;
       }
       return limbs;
+    }
+
+    // 인식기가 이름을 붙이지 못한 타격은 움직인 방향과 맞은 부위로 이름을 붙인다 (화면 표시용)
+    guessType(l, vel, z) {
+      const ax = Math.abs(vel.x), ay = Math.abs(vel.y), az = Math.abs(vel.z);
+      if (!l.arm) {
+        if (z.name === 'leg') return 'low_kick';
+        if (az > ax * 1.3) return 'front_kick';
+        return z.name === 'head' ? 'high_kick' : 'middle_kick';
+      }
+      const lead = l.side === (this.stance === 'southpaw' ? 'right' : 'left');
+      const body = z.name !== 'head';
+      if (vel.y > 0 && ay > az && ay > ax) return 'uppercut';
+      if (ax > az * 1.2) return body ? 'body_hook' : 'hook';
+      return body ? (lead ? 'body_jab' : 'body_straight') : lead ? 'jab' : 'straight';
     }
 
     // 약 0.1초 전의 위치 (현재 프레임 제외)
@@ -172,15 +190,20 @@
         const vel = { x: (cur.x - ref.x) / rdt, y: (cur.y - ref.y) / rdt, z: (cur.z - ref.z) / rdt };
         const speed = Math.hypot(vel.x, vel.y, vel.z);
         const lr = l.arm ? LIMB_R.arm : LIMB_R.leg;
+        // 상대 쪽으로 들어가는 움직임이면 앞뒤 거리를 너그럽게 본다: 높이와 좌우가 맞으면 조금 못 미쳐도 닿은 것으로 친다
+        // 가드와 펀치 구분: 손이 어깨에서 거의 나가지 않았으면(가드 자세) 인식된 타격이 아닌 한 맞은 것으로 치지 않는다
+        const guarding = l.arm && l.reach !== undefined && l.reach < this.guardReach;
+        const tol = vel.z < -1.5 && !guarding ? this.zTol : 0.04;
+        const dist = (p, z) => Math.hypot(p.x - z.x, p.y - z.y, Math.max(0, Math.abs(p.z - z.z) - tol));
         for (const z of zones) {
           const R = z.r + lr;
-          const wasIn = Math.hypot(prev.x - z.x, prev.y - z.y, prev.z - z.z) < R;
+          const wasIn = Math.hypot(prev.x - z.x, prev.y - z.y, Math.max(0, Math.abs(prev.z - z.z) - 0.04)) < R;
           if (wasIn) continue; // 이미 닿아 있던 것은 새 타격이 아니다
           // 이전 위치에서 지금 위치까지 움직인 선분이 부위에 닿았는지 (빠른 주먹이 뚫고 지나가지 않게)
           let k = segLen > 1e-6 ? ((z.x - prev.x) * seg.x + (z.y - prev.y) * seg.y + (z.z - prev.z) * seg.z) / (segLen * segLen) : 0;
           k = Math.min(1, Math.max(0, k));
           const pt = { x: prev.x + seg.x * k, y: prev.y + seg.y * k, z: prev.z + seg.z * k };
-          if (Math.hypot(pt.x - z.x, pt.y - z.y, pt.z - z.z) >= R || speed < this.minSpeed) continue;
+          if (dist(pt, z) >= R || speed < this.minSpeed) continue;
           // 부위를 향해 들어온 움직임이어야 한다 (스치듯 지나가거나 몸 전체가 움직인 것은 제외)
           const to = { x: z.x - ref.x, y: z.y - ref.y, z: z.z - ref.z };
           const toward = (vel.x * to.x + vel.y * to.y + vel.z * to.z) / (Math.hypot(to.x, to.y, to.z) || 1e-6);
@@ -191,7 +214,7 @@
           const s = this.strike[key];
           const recognized = s && t - s.t < 300 && t - s.t > -150 ? s : null;
           // 타격으로 인식되지 않은 접촉은 더 빠르고 더 길게 움직였을 때만 맞은 것으로 친다 (붙은 거리에서 가드가 닿는 것 제외)
-          if (!recognized && (speed < this.freeSpeed || Math.hypot(cur.x - first.x, cur.y - first.y, cur.z - first.z) < this.freeTravel)) {
+          if (!recognized && (guarding || speed < this.freeSpeed || Math.hypot(cur.x - first.x, cur.y - first.y, cur.z - first.z) < this.freeTravel)) {
             // 보류: 인식은 끝까지 친 직후에 오므로, 0.25초 안에 이 팔다리의 타격이 인식되면 그때 맞은 것으로 친다
             if (!this.pending[key] || t - this.pending[key].t > 250) this.pending[key] = { t, z, speed, pt, side: l.side, arm: l.arm };
             continue;
@@ -203,7 +226,7 @@
           damage = Math.round(damage);
           this.health = Math.max(0, this.health - damage);
           this.lastHit[key] = t;
-          hits.push({ limb: key, side: l.side, arm: l.arm, zone: z.name, zoneLabel: z.label, speed, damage, point: pt, type: recognized ? recognized.type : null, open, t, ko: this.health <= 0 });
+          hits.push({ limb: key, side: l.side, arm: l.arm, zone: z.name, zoneLabel: z.label, speed, damage, point: pt, type: recognized ? recognized.type : this.guessType(l, vel, z), guessed: !recognized, open, t, ko: this.health <= 0 });
           break;
         }
       }

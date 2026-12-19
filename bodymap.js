@@ -74,7 +74,16 @@
       this.spread = opts.spread || 1.5; // 손을 좌우로 벌려 시야를 덜 가리게 한다
       this.handScale = opts.handScale || 1.25; // 손을 조금 크게 그려 잘 보이게 한다
       this.minVis = 0.5;
+      this.lockBase = !!opts.lockBase; // 기준 자세를 잡은 뒤에는 기준 위치가 저절로 따라오지 않게 한다 (걸어간 자리에 그대로 있게)
       this.reset();
+    }
+
+    // 걸음 확대 곡선: 4cm까지는 무시, 그 뒤 20cm에 걸쳐 배율이 1배에서 stepGain배로 올라간다
+    amp(m) {
+      const a = Math.abs(m) - 0.04;
+      if (a <= 0) return 0;
+      const k = Math.min(1, a / 0.2), sm = k * k * (3 - 2 * k);
+      return Math.sign(m) * a * (1 + (this.stepGain - 1) * sm);
     }
 
     reset() {
@@ -211,7 +220,7 @@
           this.faceD = this.faceD === null ? fd : this.faceD + (fd - this.faceD) * Math.min(1, dt / 0.15);
           if (this.faceD0 === null) this.faceD0 = this.faceD;
           const mf = this.faceD0 - this.faceD;
-          this.faceD0 += (this.faceD - this.faceD0) * Math.min(1, dt / (settling ? 0.4 : 60));
+          if (settling || !this.lockBase) this.faceD0 += (this.faceD - this.faceD0) * Math.min(1, dt / (settling ? 0.4 : 60));
           if (!settling) {
             this.moveOff += (mf - move - this.moveOff) * Math.min(1, dt / 0.5);
             move = mf;
@@ -226,10 +235,10 @@
         const duckNow = this.base ? -(ny - this.base.y) / this.scale : 0;
         if (duckNow < -0.08 && this.lastMove !== undefined) move = this.lastMove;
         else this.lastMove = move;
-        move = Math.sign(move) * Math.max(0, Math.abs(move) - 0.03); // 3cm 이하의 흔들림은 무시
-        // 실제 걸음 확대: 앞뒤로 움직인 거리를 stepGain배로 키운다. 상대 바로 앞(maxFwd)에서 멈춘다
-        head.z = -Math.max(-1.5, Math.min(this.maxFwd, move * this.stepGain));
-        this.scale0 += (this.scale - this.scale0) * Math.min(1, dt / (settling ? 0.4 : 60)); // 기준은 아주 천천히 따라간다 (다가선 채로 있어도 거리가 금방 되돌아가지 않게)
+        // 실제 걸음 확대: 작은 움직임(상체 흔들림, 체중 이동)은 거의 그대로 두고, 확실히 걸은 만큼만 stepGain배로 키운다.
+        // 그래야 제자리에서는 화면이 출렁이지 않고, 한 걸음 디디면 원하는 만큼 다가간다. 상대 바로 앞(maxFwd)에서 멈춘다
+        head.z = -Math.max(-1.5, Math.min(this.maxFwd, this.amp(move)));
+        if (settling || !this.lockBase) this.scale0 += (this.scale - this.scale0) * Math.min(1, dt / (settling ? 0.4 : 60)); // 기준은 아주 천천히 따라간다
         if (!this.base) this.base = { x: nx, y: ny };
         head.x = -(nx - this.base.x) / this.scale; // 화면 오른쪽 = 내 왼쪽
         head.y = -(ny - this.base.y) / this.scale;
@@ -239,12 +248,11 @@
         if (this.sideBase === null || this.sideHip !== hipOk) { this.sideBase = cx + (this.sideShift || 0) * this.scale; this.sideHip = hipOk; }
         let side = -(cx - this.sideBase) / this.scale;
         this.sideShift = side;
-        this.sideBase += (cx - this.sideBase) * Math.min(1, dt / 60);
-        side = Math.sign(side) * Math.max(0, Math.abs(side) - 0.03);
-        head.x += Math.max(-1, Math.min(1, side * (this.stepGain - 1)));
+        if (!this.lockBase) this.sideBase += (cx - this.sideBase) * Math.min(1, dt / 60);
+        head.x += Math.max(-1.2, Math.min(1.2, this.amp(side) - side));
         // 평소 위치는 천천히 따라간다. 크게 움직인 동안(피하는 중)에는 거의 멈춘다
         const moved = Math.hypot(head.x, head.y);
-        const follow = Math.min(1, dt / (moved > 0.08 ? 8 : 1.5));
+        const follow = this.lockBase && !settling ? Math.min(1, dt / 45) : Math.min(1, dt / (moved > 0.08 ? 8 : 1.5));
         this.base.x += (nx - this.base.x) * follow;
         this.base.y += (ny - this.base.y) * follow;
       }
@@ -351,7 +359,7 @@
           return { x: headF.x * 0.3 + x, y: -0.72 * sizeK + y, z: zz };
         };
         const end = this.filt(key, toGame(pc, cz), dt, cutoff, beta);
-        const mid = this.filt(key + 'mid', toGame(pb, bz), dt, cutoff * 0.75, beta);
+        const mid = this.filt(key + 'mid', toGame(pb, bz), dt, cutoff, beta); // 팔꿈치도 손과 같은 빠르기로 따라간다
         const rootPos = this.filt(key + 'root', toGame(pa, pa.z), dt, cutoff * 0.5, beta * 0.6); // 어깨(골반) 위치
         const pv = this.prev[key];
         const vel = pv ? { x: (end.x - pv.x) / dt, y: (end.y - pv.y) / dt, z: (end.z - pv.z) / dt } : { x: 0, y: 0, z: 0 };

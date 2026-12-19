@@ -33,6 +33,11 @@
   #panel input[type=range] { width:100%; accent-color:var(--hit); }
   #panel select { width:100%; background:#171a20; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 6px; }
   #panel .row { display:flex; gap:6px; margin-top:10px; }
+  #calib { position:fixed; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; gap:10px; background:rgba(5,6,9,.55); color:#fff; text-align:center; z-index:30; pointer-events:none; }
+  #calib.show { display:flex; }
+  #calibT { font-size:26px; font-weight:800; }
+  #calibN { font-size:120px; font-weight:900; line-height:1; }
+  #calibS { font-size:14px; opacity:.8; }
   button { background:var(--hit); color:#fff; border:0; border-radius:8px; padding:8px 10px; font-size:13px; font-weight:700; cursor:pointer; flex:1; }
   button.ghost { background:#2a2f38; }
   button:disabled { opacity:.5; cursor:default; }
@@ -81,9 +86,10 @@
   <select id="stance"><option value="orthodox">오소독스 (왼손 앞)</option><option value="southpaw">사우스포 (오른손 앞)</option></select>
   <label style="color:var(--text)"><input id="hq" type="checkbox" checked /> 고화질 그래픽 (끊기면 끄기)</label>
   <label style="color:var(--text)"><input id="look" type="checkbox" checked /> 고개 돌리면 시점도 돌리기</label>
-  <div class="row"><button id="recenter" class="ghost">위치 다시 맞추기</button><button id="again" class="ghost">처음 화면</button></div>
+  <div class="row"><button id="recenter" class="ghost">기준 자세 다시 잡기 (R)</button><button id="again" class="ghost">처음 화면</button></div>
 </div>
 
+<div id="calib"><div id="calibT"></div><div id="calibN"></div><div id="calibS">이 자리와 자세가 기준이 됩니다. 끝나면 걸은 만큼 다가가고 물러나요.</div></div>
 <div id="msg" class="hud">
   <h1>🥊 웹캠 옥타곤</h1>
   <p id="msgText">카메라에서 2~3m 떨어져 서면 화면 속 글러브가 내 손을 그대로 따라와요. 실제로 상대 몸에 닿아야 맞고, 빠르게 칠수록 세게 들어가요.</p>
@@ -162,6 +168,12 @@
     },
     stats: (s) => { $('sHits').textContent = s.hits; $('sDmg').textContent = s.damage; $('sBest').textContent = s.best; $('sKo').textContent = s.ko; },
     ko: (on) => $('ko').classList.toggle('show', on),
+    calib: (n) => {
+      const el = $('calib');
+      el.classList.toggle('show', n !== null);
+      if (n !== null) $('calibN').textContent = n > 0 ? n : '…';
+      $('calibT').textContent = n === 0 ? '몸이 화면에 보이게 서 주세요' : '싸울 자리에서 가드 자세로 서 주세요';
+    },
   };
 
   const game = new FightGame(THREE, $('view'), ui, fx);
@@ -174,7 +186,8 @@
   $('stance').onchange = (e) => game.setStance(e.target.value);
   $('hq').onchange = (e) => game.setQuality(e.target.checked);
   $('look').onchange = (e) => { game.headLook = e.target.checked; };
-  $('recenter').onclick = () => game.recenter();
+  $('recenter').onclick = () => (mode === 'cam' ? game.calibrate(3) : game.recenter());
+  addEventListener('keydown', (e) => { if ((e.key === 'r' || e.key === 'R') && mode === 'cam') game.calibrate(3); });
   $('again').onclick = () => location.reload();
 
   let mode = null; // 'cam' | 'demo'
@@ -200,6 +213,7 @@
     $('pMode').textContent = tracker.mode === 'holistic' ? '손가락 추적' : '몸만 추적';
     $('pMode').classList.add('on');
     mode = 'cam';
+    game.calibrate(4);
   }
   function camStep(now) {
     if (video.currentTime === lastVideoTime) return;
@@ -287,6 +301,8 @@
   }
   requestAnimationFrame(loop);
 
+  $('start').addEventListener('click', () => game.initAudio());
+  $('demo').addEventListener('click', () => game.initAudio());
   $('start').onclick = () =>
     startCamera().catch((e) => {
       console.error(e);

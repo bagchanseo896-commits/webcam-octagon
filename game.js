@@ -8,6 +8,8 @@
   const CAM_BACK = 0.2;
   const SIDE = { left: '왼', right: '오른' };
 
+  const left0 = (key) => key.startsWith('left');
+
   class FightGame {
     /**
      * @param THREE three.js 모듈
@@ -27,6 +29,10 @@
       this.clock = { last: performance.now() };
       this.sparks = [];
       this.audio = null;
+      this.calT = -1; // 기준 자세 잡는 중이면 남은 시간 (초)
+      this.hitStop = 0; // 세게 맞은 순간 아주 잠깐 멈칫하는 시간 (초)
+      this.foot = { x: 0, z: 0, tx: 0, tz: 0, next: 1.5, vx: 0, vz: 0, back: 0, lean: 0, dip: 0 }; // 상대의 발놀림
+      this.fov = 78;
 
       const T = THREE;
       this.renderer = new T.WebGLRenderer({ canvas, antialias: true });
@@ -237,10 +243,14 @@
       const cloth = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
       const glove = new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.28 });
       const mats = [skin, cloth, glove];
+      // 위팔과 어깨는 눈 바로 옆에 있어서 그대로 그리면 화면 가장자리를 크게 가린다: 카메라에서 32cm 안쪽은 그리지 않는다
+      this.nearClip = new T.Plane(new T.Vector3(0, 0, -1), 0);
+      this.renderer.localClippingEnabled = true;
+      const upMats = mats.map((m) => { const c = m.clone(); c.clippingPlanes = [this.nearClip]; return c; });
       const geo = {};
       for (const k in D) geo[k] = this.partGeometry(D[k]);
       const part = (name, flip) => {
-        const m = new T.Mesh(geo[name], D[name].groups.map((gr) => mats[gr.mat]));
+        const m = new T.Mesh(geo[name], D[name].groups.map((gr) => (name === 'upperarm' ? upMats : mats)[gr.mat]));
         m.userData.len = D[name].len || 0;
         m.userData.flip = flip ? -1 : 1;
         m.castShadow = true;
@@ -262,13 +272,26 @@
         this.me[key] = { end, seg, seg2, joint, pos: new T.Vector3(), mid: new T.Vector3(), root: new T.Vector3(), hint: new T.Vector3(0, 0, -1), has: false };
         if (arm) this.me[key].hand = (root.FIGHTER_DATA.hands && this.buildHandRig(left ? 'left' : 'right', mats)) || this.buildHand(flat, gloveFlat);
       }
-      const ring = new T.RingGeometry(0.05, 0.075, 24);
-      for (let i = 0; i < 6; i++) {
-        const m = new T.Mesh(ring, new T.MeshBasicMaterial({ color: 0xfff1a8, transparent: true, opacity: 0, side: T.DoubleSide, depthTest: false }));
-        m.visible = false;
-        this.scene.add(m);
-        this.sparks.push({ m, t: 1 });
+      // 팔꿈치·어깨의 이음매를 덮는 살 (마디 사이가 끊겨 보이지 않게)
+      const capMat = new T.MeshPhysicalMaterial({ color: new T.Color(0.6, 0.42, 0.33), roughness: 0.6, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
+      const capGeo = new T.SphereGeometry(1, 20, 14);
+      const capMatS = capMat.clone(); capMatS.clippingPlanes = [this.nearClip];
+      for (const key of ['leftHand', 'rightHand']) {
+        const m = this.me[key];
+        m.capE = new T.Mesh(capGeo, capMatS); m.capS = new T.Mesh(capGeo, capMatS);
+        m.capE.scale.setScalar(0.046); m.capS.scale.set(0.062, 0.075, 0.062);
+        for (const c of [m.capE, m.capS]) { c.visible = false; c.castShadow = true; c.frustumCulled = false; this.scene.add(c); }
+        m.L1 = m.seg2.userData.len || 0.28; m.L2 = m.seg.userData.len || 0.266;
+        m.pole = new T.Vector3(left0(key) ? -0.5 : 0.5, -0.8, 0.2).normalize();
       }
+      // 맞을 때 튀는 땀방울
+      const N = 90, pos = new Float32Array(N * 3).fill(-99);
+      const dg = new T.BufferGeometry();
+      dg.setAttribute('position', new T.BufferAttribute(pos, 3));
+      this.drops = { n: N, pos, vel: new Float32Array(N * 3), life: new Float32Array(N), next: 0,
+        pts: new T.Points(dg, new T.PointsMaterial({ color: 0xdfe8f0, size: 0.007, transparent: true, opacity: 0.55, depthWrite: false, sizeAttenuation: true })) };
+      this.drops.pts.frustumCulled = false;
+      this.scene.add(this.drops.pts);
     }
 
     // 뼈 틀: 원점 a, y = a->b, z = 손바닥 법선(n)에서 y 성분을 뺀 것, x = y × z
@@ -382,7 +405,6 @@
     }
     setOppDist(d) {
       this.combat.oppDist = d;
-      this.mapper.maxFwd = Math.max(0, d - 0.3); // 상대를 뚫고 지나가지 않게
     }
     setStepGain(k) {
       this.mapper.stepGain = k;
@@ -391,11 +413,58 @@
       this.detector.sensitivity = v;
     }
     setStance(s) {
+      this.combat.stance = s;
       this.detector.stance = s;
     }
     setAspect(a) {
       this.detector.aspect = a;
       this.mapper.aspect = a;
+    }
+    // 기준 자세 잡기: sec초 동안 가드 자세로 서 있으면 그 자리와 자세를 기준(0)으로 삼는다
+    calibrate(sec) {
+      this.calT = Math.max(1.8, sec === undefined ? 3 : sec);
+      this.calSeen = false;
+      this.mapper.lockBase = true;
+    }
+    initAudio() {
+      try {
+        const AC = root.AudioContext || root.webkitAudioContext;
+        if (!AC) return null;
+        const ac = (this.audio = this.audio || new AC());
+        if (ac.state === 'suspended') ac.resume();
+        if (!this.noise) {
+          // 흰 소음 2초 (타격음·관중 소리의 재료)
+          const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+          this.noise = buf;
+          this.master = ac.createGain();
+          this.master.gain.value = 0.9;
+          const comp = ac.createDynamicsCompressor();
+          this.master.connect(comp).connect(ac.destination);
+          // 관중 웅성거림 (계속 깔린다)
+          const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+          src.buffer = buf; src.loop = true;
+          bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 0.5;
+          g.gain.value = 0.035;
+          src.connect(bp).connect(g).connect(this.master);
+          src.start();
+          this.crowdGain = g;
+        }
+        return ac;
+      } catch (e) { return null; }
+    }
+    // 소음 한 토막: 걸러서 짧게 낸다
+    burst(freq, q, dur, vol, type, when, sweepTo) {
+      const ac = this.audio;
+      const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      src.buffer = this.noise;
+      f.type = type || 'bandpass'; f.frequency.setValueAtTime(freq, when); f.Q.value = q;
+      if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, when + dur);
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), when + Math.min(0.008, dur * 0.2));
+      g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+      src.connect(f).connect(g).connect(this.master);
+      src.start(when, Math.random() * 1.5, dur + 0.05);
     }
     recenter() {
       this.detector.reset();
@@ -425,7 +494,8 @@
       if (!o) return;
       if (this.ui.reach) this.ui.reach(o.limbs.leftHand && o.limbs.leftHand.reach, o.limbs.rightHand && o.limbs.rightHand.reach, this.mapper.camDist, this.mapper.distSource);
       this.combat.addJoints(o.limbs);
-      if (this.koT < 0) {
+      this.swing(o.limbs, t);
+      if (this.koT < 0 && this.calT < 0) {
         this.combat.applyAssist(o.limbs, t);
         for (const h of this.combat.update(o.limbs, t)) this.onHit(h);
       }
@@ -440,23 +510,31 @@
       const part = h.zone === 'head' ? 'head' : 'body';
       const rig = this.rig[part];
       const k = Math.min(1, h.damage / 20);
-      // 맞은 방향으로 밀린다
+      // 맞은 방향으로 밀린다: 옆에서 들어온 주먹은 고개가 돌아가고, 정면으로 들어온 주먹은 뒤로 젖혀진다
       const lp = this.targets && this.targets.limbs[h.limb];
-      const vx = lp && lp.vel ? lp.vel.x : 0, vy = lp && lp.vel ? lp.vel.y : 0;
-      const n = Math.hypot(vx, vy) || 1;
-      rig.vx += (vx / n) * (Math.abs(vx) > 1.5 ? 1 : 0.3) * 9 * k;
-      rig.vy += 7 * k + Math.max(0, vy / n) * 3 * k;
-      this.rig.flash[part] = 1;
-      this.shake = Math.max(this.shake, 0.012 + 0.02 * k);
-      this.spark(h.point);
-      this.thud(k, h.zone === 'head');
+      const vx = lp && lp.vel ? lp.vel.x : 0, vy = lp && lp.vel ? lp.vel.y : 0, vz = lp && lp.vel ? lp.vel.z : -1;
+      const n = Math.hypot(vx, vy, vz) || 1;
+      rig.vx += (vx / n) * 16 * k + (Math.random() - 0.5) * 2 * k;
+      rig.vy += (4 + 9 * Math.max(0, -vz / n) + 4 * Math.max(0, vy / n)) * k;
+      if (part === 'head') { this.rig.body.vx += (vx / n) * 4 * k; this.rig.body.vy += 3 * k; }
+      this.rig.flash[part] = 0.35 * k; // 맞은 자리가 살짝 붉어지는 정도만
+      this.shake = Math.max(this.shake, 0.006 + 0.022 * k);
+      this.hitStop = Math.max(this.hitStop, k > 0.35 ? 0.03 + 0.07 * k : 0);
+      this.fovKick = Math.max(this.fovKick || 0, 2.2 * k);
+      // 세게 맞으면 한 발 물러난다
+      this.foot.back = Math.min(0.28, this.foot.back + 0.2 * k * (h.zone === 'leg' ? 0.3 : 1));
+      this.foot.next = Math.min(this.foot.next, 0.35);
+      this.spray(h.point, vx / n, vy / n, vz / n, k, h.zone);
+      this.thud(k, h.zone);
       this.ui.health(this.combat.health / this.combat.maxHealth);
       this.ui.hit({ damage: h.damage, zone: h.zoneLabel, type: h.open ? '손바닥' : h.type ? root.MoveDetector.LABELS[h.type] : null, speed: h.speed, screen: this.project(h.point) });
+      if (h.type && h.guessed) this.ui.move(`${SIDE[h.side]}${h.arm ? '손' : '발'} ${root.MoveDetector.LABELS[h.type]}`);
       if (h.ko) {
         st.ko++;
         this.koT = 0;
         this.ui.ko(true);
-      }
+        this.cheer(1);
+      } else if (k > 0.6) this.cheer(k * 0.6);
       this.ui.stats(st);
     }
 
@@ -465,37 +543,77 @@
       return { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
     }
 
-    spark(p) {
-      const s = this.sparks.sort((a, b) => b.t - a.t)[0];
-      s.t = 0;
-      s.m.position.set(p.x, p.y + EYE, p.z + 0.05);
-      s.m.visible = true;
+    // 땀방울: 맞은 자리에서 주먹이 지나간 방향으로 튄다
+    spray(p, dx, dy, dz, k, zone) {
+      const d = this.drops, n = zone === 'head' ? Math.round(5 + 16 * k) : Math.round(2 + 6 * k);
+      for (let i = 0; i < n; i++) {
+        const j = d.next; d.next = (d.next + 1) % d.n;
+        d.pos[j * 3] = p.x + (Math.random() - 0.5) * 0.08;
+        d.pos[j * 3 + 1] = p.y + EYE + (Math.random() - 0.5) * 0.08;
+        d.pos[j * 3 + 2] = p.z + 0.04;
+        const sp = 1.2 + 3.2 * k * Math.random();
+        d.vel[j * 3] = dx * sp + (Math.random() - 0.5) * 1.4;
+        d.vel[j * 3 + 1] = dy * sp + Math.random() * 1.4;
+        d.vel[j * 3 + 2] = -Math.abs(dz) * sp * 0.7 - Math.random() * 0.6; // 내 쪽이 아니라 상대 뒤쪽으로 튄다
+        d.life[j] = 0.25 + Math.random() * 0.3;
+      }
     }
 
-    thud(k, head) {
+    // 피격음: 부위마다 다르다. 머리는 '탁' 하는 날카로운 소리, 몸통은 둔탁한 '퍽', 다리는 '짝' 하는 소리
+    thud(k, zone) {
       try {
-        const AC = root.AudioContext || root.webkitAudioContext;
-        if (!AC) return;
-        const ac = (this.audio = this.audio || new AC());
-        if (ac.state === 'suspended') ac.resume();
-        const now = ac.currentTime;
-        const o = ac.createOscillator(), g = ac.createGain();
-        o.type = 'sine';
-        o.frequency.setValueAtTime(head ? 170 : 110, now);
-        o.frequency.exponentialRampToValueAtTime(45, now + 0.12);
-        g.gain.setValueAtTime(0.25 + 0.5 * k, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-        o.connect(g).connect(ac.destination);
-        o.start(now);
-        o.stop(now + 0.2);
-        const len = Math.floor(ac.sampleRate * 0.06), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-        const nz = ac.createBufferSource(), ng = ac.createGain();
-        nz.buffer = buf;
-        ng.gain.value = 0.15 + 0.3 * k;
-        nz.connect(ng).connect(ac.destination);
-        nz.start(now);
+        const ac = this.initAudio();
+        if (!ac) return;
+        const now = ac.currentTime, v = 0.35 + 0.65 * k, pitch = 0.9 + Math.random() * 0.2;
+        const tone = (f0, f1, dur, vol) => {
+          const o = ac.createOscillator(), g = ac.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(f0 * pitch, now);
+          o.frequency.exponentialRampToValueAtTime(f1, now + dur * 0.8);
+          g.gain.setValueAtTime(vol, now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+          o.connect(g).connect(this.master);
+          o.start(now); o.stop(now + dur + 0.02);
+        };
+        if (zone === 'head') {
+          this.burst(1900 * pitch, 0.9, 0.05, 0.9 * v, 'bandpass', now); // 글러브가 얼굴에 붙는 소리
+          this.burst(700 * pitch, 0.7, 0.09, 0.7 * v, 'bandpass', now);
+          tone(160, 55, 0.14, 0.7 * v);
+        } else if (zone === 'leg') {
+          this.burst(2600 * pitch, 1.2, 0.045, 0.8 * v, 'bandpass', now); // 정강이가 허벅지를 때리는 '짝'
+          this.burst(420 * pitch, 0.8, 0.1, 0.6 * v, 'lowpass', now);
+          tone(120, 50, 0.12, 0.5 * v);
+        } else {
+          this.burst(380 * pitch, 0.7, 0.13, 1.0 * v, 'lowpass', now); // 몸통: 둔탁한 '퍽'
+          this.burst(1100 * pitch, 0.8, 0.04, 0.35 * v, 'bandpass', now);
+          tone(95, 42, 0.2, 0.9 * v);
+        }
       } catch (e) { /* 소리는 없어도 된다 */ }
+    }
+    // 관중 함성: 큰 타격이나 KO 때 부풀었다 가라앉는다
+    cheer(k) {
+      try {
+        const ac = this.initAudio();
+        if (!ac || !this.crowdGain) return;
+        const now = ac.currentTime, g = this.crowdGain.gain;
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(Math.max(0.035, g.value), now);
+        g.linearRampToValueAtTime(0.035 + 0.22 * k, now + 0.25);
+        g.linearRampToValueAtTime(0.035, now + 1.2 + 1.8 * k);
+        this.burst(900, 0.4, 1.0 + k, 0.12 * k, 'bandpass', now + 0.05, 1500);
+      } catch (e) { /* 없어도 된다 */ }
+    }
+    // 주먹·발을 빠르게 휘두르면 바람 가르는 소리
+    swing(limbs, t) {
+      if (!this.audio || !this.noise) return;
+      this.swingT = this.swingT || {};
+      for (const key of ['leftHand', 'rightHand', 'leftFoot', 'rightFoot']) {
+        const l = limbs[key];
+        if (!l || !l.visible || l.heldOver || l.speed < (l.arm ? 4.5 : 5.5) || t - (this.swingT[key] || -1e9) < 380) continue;
+        this.swingT[key] = t;
+        const now = this.audio.currentTime, v = Math.min(1, (l.speed - 3.5) / 6);
+        this.burst(l.arm ? 900 : 600, 1.4, l.arm ? 0.11 : 0.16, 0.1 + 0.16 * v, 'bandpass', now, l.arm ? 2400 : 1700);
+      }
     }
 
     // ---------- 그리기 ----------
@@ -505,6 +623,23 @@
       const tt = now / 1000;
       const o = this.targets;
       const follow = 1 - Math.exp(-dt * 32); // 추적 프레임 사이를 부드럽게 잇는다
+      // 기준 자세 잡기: 몸이 보이는 동안에만 시간이 간다. 끝나면 그 자리와 자세가 기준이 된다
+      if (this.calT >= 0) {
+        if (o || this.calSeen) {
+          this.calSeen = true;
+          const before = this.calT;
+          this.calT -= dt;
+          if (before > 1.7 && this.calT <= 1.7) this.recenter(); // 마지막 1.7초의 자세로 기준을 잡는다
+        }
+        if (this.calT < 0) {
+          this.calSeen = false;
+          this.combat.reset();
+          this.ui.health(1);
+          if (this.ui.calib) this.ui.calib(null);
+        } else if (this.ui.calib) this.ui.calib(this.calSeen ? Math.ceil(this.calT) : 0);
+      }
+      this.hitStop = Math.max(0, this.hitStop - dt);
+      const adt = this.hitStop > 0 ? dt * 0.06 : dt; // 세게 맞은 순간 상대의 움직임이 아주 잠깐 멈칫한다
 
       // 내 시점
       const cam = this.camera;
@@ -524,12 +659,18 @@
       rot.pitch += (dz(hr.pitch, 0.4) - rot.pitch) * rf;
       rot.roll += (dz(hr.roll, 0.3) * 0.5 - rot.roll) * rf;
       cam.rotation.set(-rot.pitch + (Math.random() - 0.5) * this.shake, rot.yaw + (Math.random() - 0.5) * this.shake, rot.roll);
+      this.fovKick = (this.fovKick || 0) * Math.exp(-dt * 9);
+      cam.getWorldDirection(this.nearClip.normal);
+      this.nearClip.constant = -(this.nearClip.normal.dot(cam.position) + 0.32);
+      const fov = 78 - this.fovKick;
+      if (Math.abs(fov - cam.fov) > 0.02) { cam.fov = fov; cam.updateProjectionMatrix(); }
 
       // 내 손과 발
       for (const key in this.me) {
         const m = this.me[key], l = o && o.limbs[key];
         const show = !!(l && l.visible && (l.arm || l.pos.y > -EYE + 0.3));
         m.end.visible = m.seg.visible = m.seg2.visible = m.joint.visible = show;
+        if (m.capE) m.capE.visible = m.capS.visible = show;
         if (!show) { m.has = false; if (m.hand) m.hand.g.visible = false; continue; }
         const tp = this.tmpV.set(l.pos.x, l.pos.y + EYE, l.pos.z);
         if (!m.has) m.pos.copy(tp); else m.pos.lerp(tp, follow);
@@ -542,6 +683,29 @@
         // 접히는 방향: 팔꿈치(무릎)가 어깨-손목 직선에서 벗어난 쪽의 반대가 안쪽
         const bend = this.tmpV.copy(m.root).add(m.pos).multiplyScalar(0.5).sub(m.mid);
         if (l.arm) {
+          // 팔은 길이가 변하지 않는 두 마디로 맞춘다 (늘어나거나 끊겨 보이지 않게).
+          // 손 위치는 그대로 두고, 팔꿈치는 추적된 팔꿈치가 있는 쪽으로 꺾는다. 팔 길이보다 멀리 뻗으면 어깨가 따라 나간다.
+          const L1 = m.L1, L2 = m.L2, dv = this.tmpA.subVectors(m.pos, m.root);
+          let dist = dv.length() || 1e-4;
+          dv.multiplyScalar(1 / dist);
+          const maxR = (L1 + L2) * 0.985, minR = Math.abs(L1 - L2) + 0.03;
+          if (dist > maxR) { m.root.copy(m.pos).addScaledVector(dv, -maxR); dist = maxR; }
+          else if (dist < minR) { m.root.copy(m.pos).addScaledVector(dv, -minR); dist = minR; }
+          const pole = this.tmpB.subVectors(m.mid, m.root);
+          pole.addScaledVector(dv, -pole.dot(dv));
+          if (pole.lengthSq() > 0.0009) m.pole.lerp(pole.normalize(), 0.45).normalize();
+          m.pole.addScaledVector(dv, -m.pole.dot(dv));
+          if (m.pole.lengthSq() < 1e-6) m.pole.set(0, -1, 0).addScaledVector(dv, dv.y);
+          m.pole.normalize();
+          const ax = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), hh = Math.sqrt(Math.max(0, L1 * L1 - ax * ax));
+          m.mid.copy(m.root).addScaledVector(dv, ax).addScaledVector(m.pole, hh);
+          m.capE.position.copy(m.mid);
+          m.capS.position.copy(m.root);
+          // 팔꿈치가 눈 가까이 있으면 위팔은 거의 다 잘려 조각만 남는다: 그럴 때는 위팔을 아예 그리지 않는다
+          const ahead = this.tmpC.subVectors(m.mid, cam.position).dot(this.nearClip.normal);
+          m.seg2.visible = m.capS.visible = ahead > 0.42;
+          m.capE.visible = ahead > 0.34;
+          bend.copy(m.root).add(m.pos).multiplyScalar(0.5).sub(m.mid);
           if (bend.lengthSq() > 0.0004) m.hint.lerp(bend.normalize(), 0.3).normalize(); else m.hint.lerp(this.hintArm, 0.1).normalize();
           this.setLimbTo(m.seg2, m.root, m.mid, m.hint); // 이두가 접히는 안쪽을 향한다
           this.setLimbTo(m.seg, m.mid, m.pos, this.hintArm); // 손등은 세운 팔에선 앞, 뻗은 팔에선 위를 본다
@@ -559,9 +723,10 @@
         }
         if (m.hand) {
           const f = l.fingers;
-          m.hand.g.visible = !!f;
-          m.end.visible = !f; // 손가락을 못 잡으면 주먹 쥔 글러브로 보여 준다
-          if (f) {
+          const fistOn = !f || (l.fist !== undefined && l.fist > 0.6); // 주먹을 쥐었거나 손가락을 못 잡으면 주먹 쥔 글러브로 보여 준다
+          m.hand.g.visible = !fistOn;
+          m.end.visible = fistOn;
+          if (f && !fistOn) {
             for (let i = 0; i < 21; i++) {
               m.hand.pts[i].set(m.pos.x + f[i].x, m.pos.y + f[i].y, m.pos.z + f[i].z);
               m.hand.joints[i].position.copy(m.hand.pts[i]);
@@ -593,17 +758,40 @@
 
       // 상대
       const opp = this.opp, rig = this.rig;
-      const sway = Math.sin(tt * 0.9) * 0.025, bob = Math.sin(tt * 2.2) * 0.012;
-      opp.position.z += (-this.combat.oppDist - opp.position.z) * Math.min(1, dt * 8);
+      const bob = Math.sin(tt * 2.2) * 0.012;
+      // 발놀림: 1~2.5초마다 좌우·앞뒤로 조금씩 자리를 옮기며 나를 따라 돈다 (공격은 하지 않는다)
+      const ft = this.foot;
+      if (this.koT < 0 && this.calT < 0) {
+        ft.next -= adt;
+        if (ft.next <= 0) {
+          ft.next = 1.0 + Math.random() * 1.6;
+          // 내가 옆으로 움직이면 정면을 맞추려고 따라오고, 그 주위에서 조금씩 흔든다
+          const px = Math.max(-0.6, Math.min(0.6, cam.position.x * 0.55));
+          ft.tx = Math.max(-0.7, Math.min(0.7, px + (Math.random() - 0.5) * 0.36));
+          ft.tz = (Math.random() - 0.4) * 0.2; // 살짝 물러났다 들어왔다
+        }
+      } else { ft.tx = 0; ft.tz = 0; }
+      ft.back *= Math.exp(-adt * 1.6);
+      const gx = ft.tx, gz = ft.tz + ft.back;
+      // 걸음: 목표 자리로 부드럽게 가되 사람 걸음 빠르기(약 0.9m/s)를 넘지 않는다
+      ft.vx += ((gx - ft.x) * 26 - ft.vx * 9) * adt;
+      ft.vz += ((gz - ft.z) * 26 - ft.vz * 9) * adt;
+      const fsp = Math.hypot(ft.vx, ft.vz), fmax = 0.9 + ft.back * 4;
+      if (fsp > fmax) { ft.vx *= fmax / fsp; ft.vz *= fmax / fsp; }
+      ft.x += ft.vx * adt; ft.z += ft.vz * adt;
+      ft.lean += (ft.vx * 0.09 - ft.lean) * Math.min(1, adt * 8);
+      ft.dip += (Math.min(0.035, fsp * 0.04) - ft.dip) * Math.min(1, adt * 10); // 걸을 때 무릎을 굽혀 살짝 낮아진다
+      const oz = -this.combat.oppDist - ft.z;
+      this.mapper.maxFwd = Math.max(0, -oz - 0.3); // 상대를 뚫고 지나가지 않게
       for (const part of ['head', 'body']) {
         const r = rig[part];
         // 스프링: 밀렸다가 제자리로 돌아온다
-        r.vx += (-90 * r.x - 11 * r.vx) * dt;
-        r.vy += (-90 * r.y - 11 * r.vy) * dt;
-        r.x += r.vx * dt;
-        r.y += r.vy * dt;
-        rig.flash[part] = Math.max(0, rig.flash[part] - dt * 6);
-        this.flashMats[part].emissive.setRGB(rig.flash[part] * 0.9, rig.flash[part] * 0.1, rig.flash[part] * 0.05);
+        r.vx += (-90 * r.x - 11 * r.vx) * adt;
+        r.vy += (-90 * r.y - 11 * r.vy) * adt;
+        r.x += r.vx * adt;
+        r.y += r.vy * adt;
+        rig.flash[part] = Math.max(0, rig.flash[part] - dt * 4);
+        this.flashMats[part].emissive.setRGB(rig.flash[part] * 0.5, rig.flash[part] * 0.06, rig.flash[part] * 0.04);
       }
       if (this.koT >= 0) {
         this.koT += dt;
@@ -619,11 +807,16 @@
           this.ui.ko(false);
         }
       } else {
-        opp.position.x = sway;
-        opp.position.y = bob;
+        opp.position.x = ft.x;
+        opp.position.z = oz;
+        opp.position.y = bob - ft.dip;
+        opp.rotation.z = -ft.lean;
+        // 항상 나를 바라본다
+        const want = Math.atan2(cam.position.x - opp.position.x, Math.max(0.3, cam.position.z - opp.position.z));
+        opp.rotation.y += (want - opp.rotation.y) * Math.min(1, adt * 5);
       }
       // 숨쉬기: 가슴이 부풀었다 꺼지고 어깨가 살짝 오르내린다 (맞은 직후에는 숨이 가빠진다)
-      this.breath = (this.breath || 0) + dt * (1.5 + Math.min(2.5, (Math.abs(rig.body.vx) + Math.abs(rig.body.vy)) * 2));
+      this.breath = (this.breath || 0) + adt * (1.5 + Math.min(2.5, (Math.abs(rig.body.vx) + Math.abs(rig.body.vy)) * 2));
       const br = Math.sin(this.breath);
       this.oppUpper.scale.set(1 + 0.006 * br, 1 + 0.004 * br, 1 + 0.022 * br);
       this.oppUpper.rotation.set(-rig.body.y * 0.25 - 0.006 * br, 0, -rig.body.x * 0.22);
@@ -635,7 +828,20 @@
       }
       this.oppHead.rotation.set(-rig.head.y * 0.6, rig.head.x * 0.7, -rig.head.x * 0.45);
       this.oppHead.position.x = rig.head.x * 0.08;
-      this.combat.offset = { x: this.koT >= 0 ? 0 : sway, y: this.koT >= 0 ? 0 : bob, z: 0 };
+      // 머리는 가만히 있지 않고 조금씩 움직인다 (맞히기 쉬운 고정 표적이 되지 않게, 그러나 과하지 않게)
+      const hsx = this.koT >= 0 ? 0 : Math.sin(tt * 1.3) * 0.02 + Math.sin(tt * 0.47 + 1) * 0.025;
+      this.oppUpper.rotation.z += -hsx * 0.9;
+      this.combat.offset = { x: opp.position.x + hsx * 0.5, y: this.koT >= 0 ? 0 : bob - ft.dip, z: -ft.z };
+      // 땀방울
+      const dr = this.drops;
+      for (let i = 0; i < dr.n; i++) {
+        if (dr.life[i] <= 0) continue;
+        dr.life[i] -= dt;
+        dr.vel[i * 3 + 1] -= 9.8 * dt;
+        dr.pos[i * 3] += dr.vel[i * 3] * dt; dr.pos[i * 3 + 1] += dr.vel[i * 3 + 1] * dt; dr.pos[i * 3 + 2] += dr.vel[i * 3 + 2] * dt;
+        if (dr.life[i] <= 0) dr.pos[i * 3 + 1] = -99;
+      }
+      dr.pts.geometry.attributes.position.needsUpdate = true;
 
       for (const s of this.sparks) {
         if (s.t >= 1) { s.m.visible = false; continue; }
