@@ -12,6 +12,16 @@ const { F, K, GK } = DIMS;
 const ROUNDS = +process.argv[2] || 80;
 const PER = +process.argv[3] || 3000;
 const RESUME = process.argv[4] === 'resume';
+// 실제 사람 모션 캡처를 섞어 학습: REAL=<BVH 폴더> (training/real.js 참고). 시험용 촬영분은 쓰지 않는다.
+const REAL = process.env.REAL ? require('./real.js') : null;
+let realItems = [], realQuiet = [];
+if (REAL) {
+  const clips = REAL.loadAll(process.env.REAL);
+  realItems = REAL.pool(clips).filter((i) => !REAL.isTest(i));
+  realQuiet = REAL.quiet(clips).filter((i) => !REAL.isTest(i));
+  console.log('real strikes', realItems.length, 'quiet', realQuiet.length);
+}
+const REAL_PER = +process.env.REAL_PER || 1000;
 const OUT = path.join(__dirname, '..', 'model.js');
 const KINDS = [...STRIKES, ...STRIKES, ...STRIKES, ...DEFENSE, ...DEFENSE, ...NEGATIVES, 'guard_long', 'guard_long'];
 const classOf = (kind, side) => CLASSES.indexOf(kind.replace('body_jab', 'body_straight').replace(/^jab$/, 'straight') + '/' + side);
@@ -179,6 +189,10 @@ let seen = 0;
 for (let round = 0; round < ROUNDS; round++) {
   const SA = { x: [], y: [] }, SB = { x: [], y: [] };
   for (let i = 0; i < PER; i++) samples(makeCase(seed++, KINDS[Math.floor(R() * KINDS.length)]), R, SA, SB);
+  if (REAL) for (let i = 0; i < REAL_PER; i++) {
+    const it = R() < 0.85 ? realItems[Math.floor(R() * realItems.length)] : realQuiet[Math.floor(R() * realQuiet.length)];
+    samples(REAL.makeRealCase(seed++, it, { warp: true }), R, SA, SB);
+  }
   seen += PER;
   const lr = 0.0015 * Math.pow(0.1, round / Math.max(1, ROUNDS - 1)) * (RESUME ? 0.3 : 1);
   const log = [];

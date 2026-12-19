@@ -114,3 +114,14 @@ python3 tools/make_textures.py <system assets 폴더>   # fighter-tex.js (피부
 `tools/makehuman.js`가 근육질 남성 체형으로 변형하고, 가드 자세로 굽히고, 피부·반바지·글러브를 색칠해 `fighter-data.js`의 상대 선수 부분을 바꿔 쓴다. 1인칭 팔(`limbs`)은 `tools/sculpt.js`가 만든 것을 그대로 둔다. 얼굴은 세 기본 얼굴형을 고르게 섞은 가상의 인물이다.
 
 피부 사진 질감, 머리카락(short01), 눈썹(eyebrow009), 속눈썹은 MakeHuman 공식 [system assets 묶음](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html)(CC0)에서 가져온다. 1인칭 내 팔다리도 같은 모델에서 마디별로 잘라 만든다.
+
+## 실제 사람 동작으로 학습하기
+
+인식기는 가상 동작(training/sim.js)에 더해 실제 사람의 모션 캡처도 섞어 학습한다.
+
+- 데이터: CMU Graphics Lab Motion Capture Database 의 BVH 변환본 (자유 이용 가능, https://github.com/una-dinosauria/cmu-mocap). 저장소에는 넣지 않는다. 복싱, 펀치, 킥 촬영분 37개를 `data/<번호>/<이름>.bvh` 에서 받아 한 폴더에 둔다: 02_05, 13_17, 13_18, 14_01~03, 15_13, 17_10, 74_03~06, 76_01, 79_08, 80_10, 86_01, 86_04, 86_06, 86_08, 111_19, 113_13, 135_02, 135_04, 135_07, 135_09, 135_11, 141_14, 143_23, 143_24, 144_05, 144_06, 144_09, 144_10, 144_13, 144_14, 144_20, 144_21.
+- `training/mocap.js`: BVH 를 읽고, 손발 속도로 타격 구간을 찾아 움직임 모양으로 종류를 붙인다 (애매한 것은 버린다).
+- `training/real.js <폴더>`: 그 구간을 웹캠에서 본 것처럼 바꿔 인식기를 채점한다. 시험용 촬영분은 학습에 쓰지 않는다.
+- `REAL=<폴더> node training/train.js 40 3000 resume`: 실제 동작을 섞어 이어서 학습한다.
+
+한계: 실제 데이터는 스트레이트(잽 포함)와 앞차기가 대부분이고 훅, 어퍼컷, 하이킥은 몇 개뿐이다. 종류 표시는 사람이 아니라 규칙으로 붙였다. 웹캠 영상이 아니라 3D 모션 캡처를 웹캠 화면처럼 바꾼 것이다.
