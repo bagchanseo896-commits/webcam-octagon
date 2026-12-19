@@ -400,6 +400,57 @@
         g.burst(1800, 0.5, (sec || 2.5) * 0.8, 0.06 * k, 'bandpass', now + 0.1, 2600);
       } catch (e) { /* */ }
     }
+    // 입장 음악: 직접 만든 단순한 비트(킥, 스네어, 베이스, 신스). 터널에서는 벽 너머처럼 먹먹하게.
+    musicSet(gain, lp, sec) {
+      const g = this.g;
+      try {
+        const ac = g.initAudio(); if (!ac) return;
+        if (!this.mus) {
+          const lpf = ac.createBiquadFilter(); lpf.type = 'lowpass'; lpf.frequency.value = 300; lpf.Q.value = 0.7;
+          const gn = ac.createGain(); gn.gain.value = 0.0001;
+          lpf.connect(gn).connect(g.master);
+          this.mus = { lp: lpf, gain: gn, next: ac.currentTime + 0.1, step: 0 };
+        }
+        const m = this.mus, now = ac.currentTime, d = sec || 1;
+        m.gain.gain.cancelScheduledValues(now); m.gain.gain.setValueAtTime(Math.max(0.0001, m.gain.gain.value), now);
+        m.gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, gain), now + d);
+        m.lp.frequency.cancelScheduledValues(now); m.lp.frequency.setValueAtTime(m.lp.frequency.value, now);
+        m.lp.frequency.exponentialRampToValueAtTime(lp, now + d);
+        m.on = gain > 0.001; if (!m.on) m.offAt = now + d;
+      } catch (e) { /* */ }
+    }
+    musicTick() {
+      const m = this.mus, g = this.g;
+      if (!m || !g.audio || (!m.on && (!m.offAt || g.audio.currentTime > m.offAt))) return;
+      const ac = g.audio, spb = 60 / 98 / 4; // 98 BPM, 16분음표
+      const bass = [41.2, 0, 41.2, 0, 0, 41.2, 0, 49, 41.2, 0, 41.2, 0, 55, 0, 49, 0];
+      const lead = [329.6, 0, 0, 293.7, 0, 0, 246.9, 0, 329.6, 0, 0, 392, 0, 370, 0, 0];
+      while (m.next < ac.currentTime + 0.25) {
+        const t0 = m.next, s = m.step % 16, bar = Math.floor(m.step / 16) % 4;
+        const hit = (type, f0, f1, v, dur, filt) => {
+          const o = ac.createOscillator(), gg = ac.createGain();
+          o.type = type; o.frequency.setValueAtTime(f0, t0); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur * 0.6);
+          gg.gain.setValueAtTime(0.0001, t0); gg.gain.exponentialRampToValueAtTime(v, t0 + 0.005); gg.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+          if (filt) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = filt; o.connect(f).connect(gg); } else o.connect(gg);
+          gg.connect(m.lp); o.start(t0); o.stop(t0 + dur + 0.02);
+        };
+        const nz = (freq, q, dur, v, type) => {
+          if (!g.noise) return;
+          const src = ac.createBufferSource(), f = ac.createBiquadFilter(), gg = ac.createGain();
+          src.buffer = g.noise; f.type = type; f.frequency.value = freq; f.Q.value = q;
+          gg.gain.setValueAtTime(0.0001, t0); gg.gain.exponentialRampToValueAtTime(v, t0 + 0.004); gg.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+          src.connect(f).connect(gg).connect(m.lp); src.start(t0, Math.random() * 1.5, dur + 0.05);
+        };
+        if (s % 4 === 0) hit('sine', 140, 42, 0.9, 0.32);                       // 킥
+        if (s === 4 || s === 12) { nz(1800, 0.9, 0.16, 0.5, 'bandpass'); hit('triangle', 220, 160, 0.25, 0.1); } // 스네어
+        if (s % 2 === 1) nz(8000, 1.2, 0.04, 0.12, 'highpass'); // 하이햇
+        const b = bass[s] * (bar === 3 ? 1.122 : 1);
+        if (b) hit('sawtooth', b, 0, 0.32, spb * 1.8, 420);
+        const l = lead[s] * (bar === 3 ? 1.122 : 1);
+        if (l && bar >= 2) hit('square', l, 0, 0.06, spb * 2.6, 2200);
+        m.next += spb; m.step++;
+      }
+    }
     bell(n) {
       const g = this.g;
       try {
@@ -486,6 +537,7 @@
       g.combat.reset(); g.ui.health(1);
       this.phase = 'fight';
       this.crowd(0.035, 9000, 1.5);
+      if (this.mus && this.mus.on) this.musicSet(0, 7000, 0.8);
     }
 
     // 플레이어 경로(경기장 좌표)를 받아 세상을 옮긴다: 내가 P에 서서 yaw 방향을 보는 것처럼
@@ -510,7 +562,7 @@
       const ob = this.g.oppBones;
       this.oppReachF = (this.oppReachF || 0) + ((this.oppReach || 0) - (this.oppReachF || 0)) * Math.min(1, dt * 5);
       const reach = this.oppReachF;
-      if (ob) { ob.armL.rotation.x = -0.9 * reach; ob.armR.rotation.x = -0.9 * reach; ob.foreL.rotation.x = 2.1 * reach; ob.foreR.rotation.x = 2.1 * reach; }
+      if (ob) { const A = root.OPP_A !== undefined ? root.OPP_A : -0.55, F = root.OPP_F !== undefined ? root.OPP_F : -0.9; ob.armL.rotation.x = A * reach; ob.armR.rotation.x = A * reach; ob.foreL.rotation.x = F * reach; ob.foreR.rotation.x = F * reach; }
     }
 
     // 라커룸: 미트를 친다
@@ -551,6 +603,7 @@
       this.t += dt;
       const t = this.t, g = this.g;
       const fade = (v) => (this.el.fade.style.opacity = v);
+      this.musicTick();
       if (this.phase === 'locker') {
         fade(Math.max(0, 1 - t / 0.8));
         // 코치: 숨쉬듯 흔들고 나를 본다
@@ -588,6 +641,7 @@
           this.locker.visible = false; this.tunnel.visible = true; this.tunnel.position.z = 0;
           this.go('tunnel');
           this.crowd(0.05, 420, 2);
+          this.musicSet(0.25, 280, 1.5); // 벽 너머로 들리는 입장 음악
         }
         return;
       }
@@ -599,11 +653,13 @@
         this.tunnel.position.y = -Math.abs(Math.sin(walk * 2.85)) * 0.025;
         if (Math.floor(walk / 0.55) !== this.lastStep) { this.lastStep = Math.floor(walk / 0.55); if (walk > 0) this.step(0.7); }
         this.crowd(0.05 + 0.02 * walk, 400 + walk * 160, 0.3);
+        if (t > 0.6) this.musicSet(0.25 + 0.03 * walk, 280 + walk * 90, 0.3);
         if (t > 8.2) { fade(Math.min(1, (t - 8.2) / 0.5)); this.el.fade.style.background = '#fff'; }
         if (t > 8.8) {
           this.tunnel.visible = false; g.world.visible = true; this.extra.visible = true;
           this.go('walk');
           this.roar(1, 3.5); this.crowd(0.2, 9000, 0.6);
+          this.musicSet(0.55, 7000, 0.5);
           this.oppS = { x: 0, z: -4.2, tx: 0, tz: -4.2 };
           this.ref.g.position.set(0.9, 0, -0.6);
           this.place(0, -STAGE_H, 11.2, 0);
@@ -641,7 +697,7 @@
       }
       if (this.phase === 'cage') {
         const cues = [
-          [0.3, () => { this.caption('', ''); this.speak('여러분, 오늘 밤의 메인 이벤트입니다!', 'ann'); this.caption('MAIN EVENT', 'PFC FIGHT NIGHT'); }],
+          [0.3, () => { this.musicSet(0, 7000, 2.5); this.caption('', ''); this.speak('여러분, 오늘 밤의 메인 이벤트입니다!', 'ann'); this.caption('MAIN EVENT', 'PFC FIGHT NIGHT'); }],
           [3.2, () => { this.caption('', ''); this.lower('BLUE', 'M. STEEL', '라이트헤비급 · 18승 3패'); this.speak('블루 코너, 엠 스틸!', 'ann'); this.roar(0.7, 2.2); }],
           [6.4, () => { this.lower(null); }],
           [6.8, () => { this.lower('RED', 'YOU', '라이트헤비급 · 도전자'); this.speak('레드 코너, 도전자!', 'ann'); this.roar(1.0, 3.2); this.crowd(0.25, 9000, 0.4); }],
@@ -671,8 +727,45 @@
     }
 
     // 경기 중 심판은 케이지 가장자리에서 둘을 지켜본다
+    // KO: 심판이 뛰어들어 경기를 멈추고, 종이 울리고, 아나운서가 승자를 부른다
+    onKO() {
+      this.koS = { t: 0, cue: 0 };
+      this.bell(3);
+      this.roar(1.2, 4);
+      this.crowd(0.3, 9000, 0.3);
+    }
+    koUpdate(dt) {
+      const s = this.koS, g = this.g;
+      if (g.koT < 0) { this.koS = null; this.lower(null); this.caption('', ''); this.setRefPose(0); this.crowd(0.035, 9000, 2); return; }
+      s.t += dt;
+      const cues = [
+        [0.4, () => this.speak('그만!', 'ref')],
+        [2.2, () => { this.caption(undefined, '심판이 경기를 중단했습니다'); }],
+        [3.4, () => { this.speak('케이오! 승자, 레드 코너!', 'ann'); this.lower('RED', 'YOU', 'KO 승'); this.roar(1, 3); this.crowd(0.12, 9000, 2.5); }],
+        [6.6, () => { this.lower(null); this.caption(undefined, ''); }],
+      ];
+      while (s.cue < cues.length && s.t >= cues[s.cue][0]) cues[s.cue++][1]();
+    }
     referee(dt, tt) {
       const r = this.ref.g, g = this.g;
+      if (this.koS) {
+        this.koUpdate(dt);
+        if (this.koS) {
+          // 쓰러진 상대 옆으로 뛰어든다
+          const o = g.opp.position, sx = o.x > 0.6 ? -1 : 1, tx = o.x + 0.9 * sx, tz = o.z - 0.9;
+          r.position.x += (tx - r.position.x) * Math.min(1, dt * 3.5);
+          r.position.z += (tz - r.position.z) * Math.min(1, dt * 3.5);
+          r.position.y = 0;
+          r.rotation.y = Math.atan2(g.camLocal.x - r.position.x, g.camLocal.z - r.position.z);
+          // 두 팔을 머리 위로 흔들어 경기 끝을 알린다
+          const t = this.koS.t, k = Math.min(1, t / 0.35) * (t < 3.2 ? 1 : Math.max(0, 1 - (t - 3.2) / 0.5));
+          const A = +(root.REF_A || 0.5), F = +(root.REF_F || 2.3), w = Math.sin(t * 9) * 0.25 * k;
+          this.ref.armL.rotation.set(lerp(A, -1.9, k) + w, 0, 0.08 + 0.12 * k);
+          this.ref.armR.rotation.set(lerp(A, -1.9, k) - w, 0, -0.08 - 0.12 * k);
+          this.ref.foreL.rotation.set(lerp(F, 0.3, k), 0, 0); this.ref.foreR.rotation.set(lerp(F, 0.3, k), 0, 0);
+          return;
+        }
+      }
       const want = { x: 1.9 + Math.sin(tt * 0.21) * 0.4, z: -1.4 + Math.sin(tt * 0.17) * 0.6 };
       r.position.x += (want.x - r.position.x) * Math.min(1, dt * 0.8);
       r.position.z += (want.z - r.position.z) * Math.min(1, dt * 0.8);

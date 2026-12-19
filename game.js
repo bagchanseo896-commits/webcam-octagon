@@ -585,6 +585,7 @@
         this.koT = 0;
         this.ui.ko(true);
         this.cheer(1);
+        if (this.pre) this.pre.onKO();
       } else if (k > 0.6) this.cheer(k * 0.6);
       this.ui.stats(st);
     }
@@ -921,10 +922,15 @@
         this.pre.placeOpp(opp, tt, adt);
       } else if (this.koT >= 0) {
         this.koT += dt;
-        const k = Math.min(1, this.koT / 0.7);
-        opp.rotation.x = -1.5 * k * k;
-        opp.position.y = 0.12 * k;
-        if (this.koT > 3.2) {
+        // 무릎이 먼저 풀리고(0.25초) 뒤로 쓰러져 바닥에서 한 번 튄다. 끝 무렵 천천히 일어난다.
+        const T = this.koT, KO_LEN = 7.5;
+        const kn = Math.min(1, T / 0.25), fall = Math.min(1, Math.max(0, (T - 0.12) / 0.6));
+        const land = T > 0.72 ? Math.exp(-(T - 0.72) * 9) * Math.abs(Math.sin((T - 0.72) * 22)) * 0.12 : 0;
+        const up = Math.min(1, Math.max(0, (T - (KO_LEN - 1.4)) / 1.2));
+        opp.rotation.x = (-1.5 * fall * fall + land) * (1 - up);
+        opp.position.y = (0.12 * fall - 0.22 * kn * (1 - fall)) * (1 - up);
+        opp.position.z = oz - 0.35 * fall * (1 - up);
+        if (this.koT > KO_LEN) {
           this.koT = -1;
           this.combat.health = this.combat.maxHealth;
           opp.rotation.x = 0;
