@@ -194,7 +194,10 @@
         // 가드와 펀치 구분: 손이 어깨에서 거의 나가지 않았으면(가드 자세) 인식된 타격이 아닌 한 맞은 것으로 치지 않는다
         const guarding = l.arm && l.reach !== undefined && l.reach < this.guardReach;
         const tol = vel.z < -1.5 && !guarding ? this.zTol : 0.04;
-        const dist = (p, z) => Math.hypot(p.x - z.x, p.y - z.y, Math.max(0, Math.abs(p.z - z.z) - tol));
+        // 상대 몸은 뒤쪽으로 두께가 있다: 주먹이 상대가 서 있는 자리를 지나 더 깊이 들어갔어도(최대 90cm) 높이와 좌우가 맞으면 맞은 것이다.
+        // (가까이 붙으면 어깨 옆에서 출발한 주먹이 가운데로 모이기 전에 상대 위치를 지나쳐 버린다)
+        const deep = l.arm && tol > 0.1 ? 0.9 : 0.04; // 발은 올리는 도중에 상대 자리 아래를 지나가므로 적용하지 않는다
+        const dist = (p, z) => Math.hypot(p.x - z.x, p.y - z.y, p.z >= z.z ? Math.max(0, p.z - z.z - tol) : Math.max(0, z.z - p.z - deep));
         for (const z of zones) {
           const R = z.r + lr;
           const wasIn = Math.hypot(prev.x - z.x, prev.y - z.y, prev.z - z.z) < R; // 이미 닿아 있던 것인가 (너그러운 범위가 아니라 실제 닿는 범위로 본다)
@@ -203,10 +206,11 @@
           let k = segLen > 1e-6 ? ((z.x - prev.x) * seg.x + (z.y - prev.y) * seg.y + (z.z - prev.z) * seg.z) / (segLen * segLen) : 0;
           k = Math.min(1, Math.max(0, k));
           const pt = { x: prev.x + seg.x * k, y: prev.y + seg.y * k, z: prev.z + seg.z * k };
-          if (dist(pt, z) >= R || speed < this.minSpeed) continue;
+          if ((dist(pt, z) >= R && (!l.arm || dist(cur, z) >= R)) || speed < this.minSpeed) continue;
           // 부위를 향해 들어온 움직임이어야 한다 (스치듯 지나가거나 몸 전체가 움직인 것은 제외)
           const to = { x: z.x - ref.x, y: z.y - ref.y, z: z.z - ref.z };
-          const toward = (vel.x * to.x + vel.y * to.y + vel.z * to.z) / (Math.hypot(to.x, to.y, to.z) || 1e-6);
+          // 이미 상대 위치보다 깊이 들어간 주먹은 '부위 쪽'이 뒤가 되므로, 앞으로 들어가는 속도로 본다
+          const toward = l.arm && ref.z < z.z ? -vel.z : (vel.x * to.x + vel.y * to.y + vel.z * to.z) / (Math.hypot(to.x, to.y, to.z) || 1e-6);
           if (toward < speed * 0.5) continue;
           // 충분히 먼 거리를 움직여 온 것이어야 한다 (제자리에서 떨리다 닿은 것은 제외)
           const first = this.trail[key][0];

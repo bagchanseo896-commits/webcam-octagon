@@ -74,6 +74,7 @@
       this.spread = opts.spread || 1.5; // 손을 좌우로 벌려 시야를 덜 가리게 한다
       this.handScale = opts.handScale || 1.25; // 손을 조금 크게 그려 잘 보이게 한다
       this.minVis = 0.5;
+      this.depthBlend = opts.depthBlend === undefined ? (typeof process !== 'undefined' && process.env.DB ? +process.env.DB : 0.5) : opts.depthBlend;
       this.lockBase = !!opts.lockBase; // 기준 자세를 잡은 뒤에는 기준 위치가 저절로 따라오지 않게 한다 (걸어간 자리에 그대로 있게)
       this.reset();
     }
@@ -173,7 +174,7 @@
       this.lastT = t;
       const a = this.assist;
       const sizeK = Math.min(Math.max(d3(world[P.lShoulder], world[P.rShoulder]) / 0.38, 0.75), 1.3);
-      const depthBlend = Math.min(1, 0.3 + a); // 뼈 길이로 복원한 깊이를 얼마나 믿을지
+      const depthBlend = this.depthBlend; // 뼈 길이로 복원한 깊이를 얼마나 믿을지 (실제 동작으로 재 보니 0.8은 가드한 손을 너무 앞으로 내보냈다)
       // 가만히 있을 때는 강하게 고르게 해서 떨림을 없애고, 빠르게 움직일 때는 바로 따라간다
       const cutoff = lerp(2.6, 0.8, a);
       const beta = lerp(7, 4.5, a);
@@ -290,7 +291,7 @@
         const l1 = this.limbLen(key, 1, d3(pa, pb), typ[0]);
         const l2 = this.limbLen(key, 2, d3(pb, pc), typ[1]);
         // 깊이 복원: 화면에 보이는 길이가 뼈 길이보다 짧으면 그만큼 앞(또는 뒤)으로 뻗은 것
-        const lift = (p, q, len) => {
+        const lift = (p, q, len, depthBlend) => {
           const dxy = Math.hypot(q.x - p.x, q.y - p.y);
           const zmag = Math.sqrt(Math.max(len * len - dxy * dxy, 0));
           const dzRaw = q.z - p.z;
@@ -300,8 +301,18 @@
           const k = Math.min(Math.max((fore - 0.04) / 0.22, 0), 1);
           return lerp(dzRaw, sign * zmag, depthBlend * k * k * (3 - 2 * k));
         };
-        let bz = pa.z + lift(pa, pb, l1);
-        let cz = bz + lift(pb, pc, l2);
+        // 가만히 가드한 손은 깊이 복원을 약하게(앞으로 튀어나오지 않게), 빠르게 움직이는 손은 강하게(주먹이 끝까지 나가게) 한다.
+        // 다리는 항상 강하게 하는 쪽이 잘 맞는다
+        let dB = 0.8;
+        if (L.arm) {
+          const pl0 = this.out && this.out.limbs[key];
+          const act = Math.min(Math.max(((pl0 ? pl0.speed : 0) - 0.8) / 1.6, 0), 1);
+          this.act = this.act || {};
+          this.act[key] = Math.max(act, (this.act[key] || 0) - dt / 0.3); // 움직임이 멎은 뒤 0.3초에 걸쳐 풀린다
+          dB = lerp(this.depthBlend, 0.9, this.act[key]);
+        }
+        let bz = pa.z + lift(pa, pb, l1, dB);
+        let cz = bz + lift(pb, pc, l2, dB);
         let reach = Math.max(0, pa.z - cz);
         if (L.arm && this.scale && this.screenReach > 0) {
           // ---- 뻗은 거리를 화면에서 직접 잰다 ----
@@ -323,8 +334,9 @@
           const wgt = (dz) => { const k = Math.min(Math.max((-dz - 0.02) / 0.05, 0), 1) * this.screenReach; return k * k * (3 - 2 * k); };
           const w1 = wgt(pb.z - pa.z), w2 = wgt(pc.z - pb.z);
           const e0 = pa.z - bz, f0 = bz - cz; // 깊이 값으로 구한 위팔·아래팔의 앞쪽 성분
-          const elbowS = e0 + Math.max(0, fw(l1s, B.l1) - e0) * w1;
-          let reachS = elbowS + f0 + Math.max(0, fw(l2s, B.l2) - f0) * w2;
+          const MG = typeof process !== 'undefined' && process.env.MG ? +process.env.MG : 0; // 이만큼 넘게 차이 날 때만 화면 값을 따른다 (작은 차이는 떨림)
+          const elbowS = e0 + Math.max(0, fw(l1s, B.l1) - e0 - MG) * w1;
+          let reachS = elbowS + f0 + Math.max(0, fw(l2s, B.l2) - f0 - MG) * w2;
           // 손이 카메라에 가까워지면 화면에서 커진다: 손 크기로도 잰다 (손가락 추적이 켜져 있을 때)
           const hd = hands && hands[L.side];
           if (hd && hd.lm && hd.lm.length >= 18) {

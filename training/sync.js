@@ -14,7 +14,7 @@ const LEG = ['front_kick', 'low_kick', 'middle_kick', 'high_kick', 'side_kick', 
 
 function runCase(c, oppDist, out) {
   const det = new MoveDetector({ stance: c.stance, aspect: c.aspect });
-  const map = new BodyMapper({ aspect: c.aspect, assist: 0 });
+  const map = new BodyMapper(Object.assign({ aspect: c.aspect }, process.env.MA ? { assist: +process.env.MA } : {}, process.env.SR ? { screenReach: +process.env.SR } : {})); // 기본은 게임과 같은 설정
   const com = new Combat({ assist: 0, stance: c.stance });
   com.oppDist = oppDist;
   const strike = !!c.expect, type = strike ? c.expect.split('/')[0] : null, leg = LEG.includes(type);
