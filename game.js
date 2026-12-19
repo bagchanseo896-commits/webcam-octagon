@@ -638,6 +638,7 @@
 
     // ---------- 그리기 ----------
     frame(now) {
+      const NC = 0.13; // 위팔은 눈앞 13cm 안쪽만 잘라 낸다 (잘린 면이 화면 가장자리 밖에 있게)
       const dt = Math.min(0.05, Math.max(0.001, (now - this.clock.last) / 1000));
       this.clock.last = now;
       const tt = now / 1000;
@@ -681,7 +682,7 @@
       cam.rotation.set(-rot.pitch + (Math.random() - 0.5) * this.shake, rot.yaw + (Math.random() - 0.5) * this.shake, rot.roll);
       this.fovKick = (this.fovKick || 0) * Math.exp(-dt * 9);
       cam.getWorldDirection(this.nearClip.normal);
-      this.nearClip.constant = -(this.nearClip.normal.dot(cam.position) + 0.32);
+      this.nearClip.constant = -(this.nearClip.normal.dot(cam.position) + NC);
       const fov = 78 - this.fovKick;
       if (Math.abs(fov - cam.fov) > 0.02) { cam.fov = fov; cam.updateProjectionMatrix(); }
 
@@ -725,7 +726,7 @@
             let nd = dist + Math.min(0.5, Math.max(-0.5, want - dist));
             // 어깨는 화면 안으로 들어오지 않게 한다 (눈보다 22cm 넘게 앞으로 나가지 않는다)
             const nrm = this.nearClip.normal, along = dv.dot(nrm);
-            if (along > 0.05) nd = Math.max(nd, (this.tmpC.subVectors(m.pos, cam.position).dot(nrm) - 0.22) / along);
+            if (along > 0.05) nd = Math.max(nd, (this.tmpC.subVectors(m.pos, cam.position).dot(nrm) - 0.08) / along);
             m.root.copy(m.pos).addScaledVector(dv, -nd); dist = nd;
           }
           if (dist > maxR) { m.root.copy(m.pos).addScaledVector(dv, -maxR); dist = maxR; }
@@ -738,16 +739,20 @@
           m.pole.normalize();
           const ax = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), hh = Math.sqrt(Math.max(0, L1 * L1 - ax * ax));
           m.mid.copy(m.root).addScaledVector(dv, ax).addScaledVector(m.pole, hh);
+          // 어깨 끝은 절대 화면 안에 나오지 않게 한다: 눈보다 20cm 넘게 앞에 있으면 그만큼 뒤로 물리고 위팔이 그 사이를 잇는다
+          // (팔을 멀리 뻗으면 어깨가 따라 나가는데, 1인칭에서는 잘린 어깨 끝이 떠 보이는 것보다 위팔이 조금 길어 보이는 편이 자연스럽다)
+          const sa = this.tmpC.subVectors(m.root, cam.position).dot(this.nearClip.normal);
+          if (sa > 0.08) m.root.addScaledVector(this.nearClip.normal, 0.08 - sa);
           m.capE.position.copy(m.mid);
           m.capS.position.copy(m.root);
           // 팔꿈치가 눈 가까이 있으면 위팔은 거의 다 잘려 조각만 남는다: 그럴 때는 위팔을 아예 그리지 않는다
           const ahead = this.tmpC.subVectors(m.mid, cam.position).dot(this.nearClip.normal);
-          m.seg2.visible = m.capS.visible = ahead > 0.42;
-          m.capE.visible = ahead > 0.34;
+          m.seg2.visible = m.capS.visible = ahead > NC + 0.1;
+          m.capE.visible = ahead > NC + 0.02;
           // 위팔이 잘리는 면에 단면을 놓는다
           m.cut.visible = false;
           if (m.seg2.visible) {
-            const n = this.nearClip.normal, dr = this.tmpC.subVectors(m.root, cam.position).dot(n) - 0.32, dm = ahead - 0.32;
+            const n = this.nearClip.normal, dr = this.tmpC.subVectors(m.root, cam.position).dot(n) - NC, dm = ahead - NC;
             if (dr < 0 && dm > 0) {
               const k = dr / (dr - dm), ax2 = this.tmpB.subVectors(m.mid, m.root).normalize(), cs = Math.max(0.3, Math.abs(ax2.dot(n)));
               m.cut.position.copy(m.root).lerp(m.mid, k).addScaledVector(n, 0.002);

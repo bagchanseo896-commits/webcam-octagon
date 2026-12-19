@@ -117,7 +117,8 @@
       const id = key + i;
       const cur = this.bone[id] === undefined ? typical : this.bone[id];
       // 떨림 한 번에 길이가 튀지 않게, 더 길게 측정돼도 조금씩만 늘린다
-      const next = measured > cur ? cur + (measured - cur) * 0.04 : cur * 0.9997;
+      const EB = typeof process !== 'undefined' && process.env ? process.env : {};
+      const next = measured > cur ? cur + (measured - cur) * +(EB.BR || 0.04) : cur * +(EB.BD || 0.9997);
       this.bone[id] = Math.min(Math.max(next, typical * 0.8), typical * 1.3);
       return this.bone[id];
     }
