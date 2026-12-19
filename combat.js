@@ -4,6 +4,7 @@
 (function (root) {
   'use strict';
 
+  const DEEPXY = !(typeof process !== 'undefined' && process.env && process.env.DXY === '0');
   const JOINT_REACH = 0.16; // 관절 중심에서 팔꿈치·무릎 끝까지 (m)
   const LIMB_R = { arm: 0.065, leg: 0.09 }; // 글러브·발 크기 (반지름, m)
 
@@ -252,7 +253,9 @@
           // 부위를 향해 들어온 움직임이어야 한다 (스치듯 지나가거나 몸 전체가 움직인 것은 제외)
           const to = { x: z.x - ref.x, y: z.y - ref.y, z: z.z - ref.z };
           // 이미 상대 위치보다 깊이 들어간 주먹은 '부위 쪽'이 뒤가 되므로, 앞으로 들어가는 속도로 본다
-          const toward = l.arm && ref.z < z.z ? -vel.z : (vel.x * to.x + vel.y * to.y + vel.z * to.z) / (Math.hypot(to.x, to.y, to.z) || 1e-6);
+          // 깊이 들어간 주먹이 아래에서 위로(어퍼컷)나 옆에서(훅) 들어오는 경우는 높이·좌우 방향으로 다가가는 속도로 본다
+          const txy = Math.hypot(to.x, to.y) || 1e-6;
+          const toward = l.arm && ref.z < z.z ? Math.max(-vel.z, DEEPXY ? (vel.x * to.x + vel.y * to.y) / txy : -9) : (vel.x * to.x + vel.y * to.y + vel.z * to.z) / (Math.hypot(to.x, to.y, to.z) || 1e-6);
           if (toward < speed * 0.5) continue;
           // 충분히 먼 거리를 움직여 온 것이어야 한다 (제자리에서 떨리다 닿은 것은 제외)
           const first = this.trail[key][0];

@@ -10,6 +10,7 @@ const REAL = require('./real.js');
 
 const END = { leftHand: 15, rightHand: 16, leftFoot: 27, rightFoot: 28 };
 const pct = (a, p) => { if (!a.length) return NaN; const s = Float64Array.from(a).sort(); return s[Math.min(s.length - 1, Math.floor(s.length * p))]; };
+const OF = +(process.env.OF || 0), OFT = +(process.env.OFT || 0.5), OFM = +(process.env.OFM || 0.7);
 const LEG = ['front_kick', 'low_kick', 'middle_kick', 'high_kick', 'side_kick', 'knee'];
 
 function runCase(c, oppDist, out) {
@@ -20,6 +21,7 @@ function runCase(c, oppDist, out) {
   const strike = !!c.expect, type = strike ? c.expect.split('/')[0] : null, leg = LEG.includes(type);
   const key = strike ? c.side + (leg ? 'Foot' : 'Hand') : null;
   const t0 = c.frames[0].t;
+  let lastT = null;
   let landed = null, any = false, recog = null, truePeak = 9, mapPeak = 9;
   for (const f of c.frames) {
     const r = det.update(f.lm, f.world, f.t);
@@ -42,6 +44,11 @@ function runCase(c, oppDist, out) {
         if (strike && k === key && !leg) { truePeak = Math.min(truePeak, tr.z); mapPeak = Math.min(mapPeak, l.phys.z); }
       }
     }
+    if (OF > 0) { // 상대가 나를 따라 옆으로 움직인다 (게임의 발놀림처럼, 약간 늦게)
+      const want = Math.max(-OFM, Math.min(OFM, o.head.x * OF));
+      com.offset.x += (want - com.offset.x) * Math.min(1, (f.t - (lastT || f.t)) / 1000 / OFT);
+    }
+    lastT = f.t;
     com.addJoints(o.limbs);
     for (const h of com.update(o.limbs, f.t, o.head)) {
       any = true;

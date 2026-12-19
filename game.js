@@ -865,11 +865,12 @@
       if (dazed) ft.back = Math.max(ft.back, 0.22); // 휘청이는 동안은 거리를 벌린다
       if (this.koT < 0 && this.calT < 0 && !preOn) {
         ft.next -= adt;
+        // 실제 선수처럼 나를 늘 정면에 두려고 한다: 내가 옆으로 크게 움직이면 곧바로 따라 돈다
+        const px = Math.max(-1.6, Math.min(1.6, this.camLocal.x * 0.9));
+        if (Math.abs(px - ft.tx) > 0.22 && !dazed) ft.next = Math.min(ft.next, 0.15);
         if (ft.next <= 0) {
           ft.next = (1.0 + Math.random() * 1.6) * (dazed ? 1.8 : 1);
-          // 내가 옆으로 움직이면 정면을 맞추려고 따라오고, 그 주위에서 조금씩 흔든다
-          const px = Math.max(-0.6, Math.min(0.6, cam.position.x * 0.55));
-          ft.tx = Math.max(-0.7, Math.min(0.7, px + (Math.random() - 0.5) * 0.36));
+          ft.tx = Math.max(-1.7, Math.min(1.7, px + (Math.random() - 0.5) * 0.24));
           ft.tz = (Math.random() - 0.4) * 0.2; // 살짝 물러났다 들어왔다
         }
       } else { ft.tx = 0; ft.tz = 0; }

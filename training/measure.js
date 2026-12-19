@@ -18,6 +18,8 @@ const ORIGIN = { Hand: [11, 12], Foot: [23, 24] };
 const END = { leftHand: 15, rightHand: 16, leftFoot: 27, rightFoot: 28 };
 
 const ZC = process.env.ZC === undefined ? 1 : +process.env.ZC; // 팔 깊이 압축 비율 (1 = 그대로)
+const BL = +(process.env.BL || 0);
+const blurR = (() => { let x = 12345; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); })();
 function measure(count, seed0, assist) {
   const KINDS = [...STRIKES, ...STRIKES, ...DEFENSE, ...NEGATIVES];
   const res = { errIdle: [], errStrike: [], errFoot: [], reach: [], lag: [], hit: {}, falseHit: {}, zone: {} };
@@ -33,7 +35,24 @@ function measure(count, seed0, assist) {
     let landed = false, anyHit = false, zone = null;
     let truePeak = { z: 9, t: 0 }, mapPeak = { z: 9, t: 0 };
     const t0 = c.frames[0].t;
+    let pf = null;
     for (const f of c.frames) {
+      // 빠른 손의 흔들림(모션 블러) 흉내: 손목·팔꿈치가 빠르게 움직이면 확신도가 떨어지거나 위치가 뒤처진다 (BL = 확률)
+      if (BL > 0 && pf) {
+        f.lm = f.lm.slice(); f.world = f.world.slice();
+        for (const i of [13, 14, 15, 16]) {
+          const a = pf.lm[i], b = f.lm[i];
+          const v = Math.hypot(b.x - a.x, b.y - a.y) / Math.max(0.005, (f.t - pf.t) / 1000);
+          if (v > 1.2 && blurR() < BL) {
+            const lost = blurR() < 0.6;
+            const k = 0.35 + 0.3 * blurR();
+            f.lm[i] = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: 0, visibility: lost ? 0.03 + blurR() * 0.08 : b.visibility };
+            const wa = pf.world[i], wb = f.world[i];
+            f.world[i] = { x: wa.x + (wb.x - wa.x) * k, y: wa.y + (wb.y - wa.y) * k, z: wa.z + (wb.z - wa.z) * k, visibility: f.lm[i].visibility };
+          }
+        }
+      }
+      pf = f;
       if (ZC < 1) { // 실제 웹캠처럼 팔의 깊이가 눌려서(덜 나와서) 들어오는 상황을 흉내 낸다
         f.world = f.world.slice();
         for (const [sh, el, wr] of [[11, 13, 15], [12, 14, 16]]) {
