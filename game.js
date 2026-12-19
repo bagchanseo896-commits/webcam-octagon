@@ -22,6 +22,14 @@
       this.detector = new root.MoveDetector();
       this.mapper = new root.BodyMapper();
       this.combat = new root.Combat();
+      // 주먹 발동 판정 (팔을 뻗는 동작을 잡아 바로 주먹을 내보낸다). 끄면 예전처럼 닿았는지로만 판정
+      this.ptrig = root.PunchTrigger ? new root.PunchTrigger() : null;
+      this.punchOn = true;
+      this.pm = { left: null, right: null }; // 날아가는 중인 주먹
+      // 이동 방식: 'mix' = 주먹 연타로 압박 전진 + 고개 기울여 돌기 + 확실히 걸으면 천천히 이동 (Boxing Bob 참고), 'step' = 예전 실제 걸음 확대
+      this.moveMode = 'mix';
+      this.mv = { X: 0, vx: 0, vz: 0, x: 0, z: 0, holdX: 0, holdZ: 0, sx: 0, sz: 0, close: 0, base: 0.7, throws: [] };
+      this.mapper.stepGain = 1;
       this.targets = null; // 최신 몸 위치 (추적 프레임마다 갱신)
       this.stats = { hits: 0, damage: 0, ko: 0, best: 0 };
       this.shake = 0;
@@ -448,9 +456,11 @@
     }
     setOppDist(d) {
       this.combat.oppDist = d;
+      this.mv.base = d;
     }
     setStepGain(k) {
-      this.mapper.stepGain = k;
+      this.stepGainSet = k;
+      this.mapper.stepGain = this.moveMode === 'step' ? k : 1;
     }
     setSensitivity(v) {
       this.detector.sensitivity = v;
@@ -530,6 +540,7 @@
 
     // ---------- 추적 프레임 처리 ----------
     onPose(lm, world, t, hands) {
+      this.tNow = t; this.tAt = performance.now();
       const r = this.detector.update(lm, world, t);
       for (const e of r.events) {
         this.combat.noteStrike(e);
@@ -539,6 +550,10 @@
       this.ui.states(r.state);
       const o = this.mapper.update(lm, world, t, hands);
       if (!o) return;
+      const fighting = this.koT < 0 && this.calT < 0 && !(this.pre && this.pre.active);
+      if (this.ptrig && this.punchOn !== false) {
+        for (const e of this.ptrig.update(lm, world, t)) if (fighting) this.punchEvent(e, o, t);
+      }
       if (this.ui.reach) this.ui.reach(o.limbs.leftHand && o.limbs.leftHand.reach, o.limbs.rightHand && o.limbs.rightHand.reach, this.mapper.camDist, this.mapper.distSource);
       this.combat.addJoints(o.limbs);
       this.swing(o.limbs, t);
@@ -546,12 +561,107 @@
       if (pre) this.pre.onLimbs(o.limbs, t, r.events);
       if (this.koT < 0 && this.calT < 0 && !pre) {
         this.combat.applyAssist(o.limbs, t);
-        const hs = this.combat.update(o.limbs, t, o.head);
-        for (const h of hs) this.onHit(h);
+        let hs = this.combat.update(o.limbs, t, o.head);
+        // 주먹 발동으로 이미 나간 손은 닿음 판정으로 한 번 더 맞히지 않는다
+        if (this.punchOn !== false) hs = hs.filter((h) => {
+          const dup = h.arm && this.pm[h.side] && t - this.pm[h.side].t0 < 450;
+          if (dup) this.combat.health = Math.min(this.combat.maxHealth, this.combat.health + h.damage); // 판정기가 이미 깎은 체력을 되돌린다
+          return !dup;
+        });
+        for (const h of hs) { if (h.arm) this.lastContact = Object.assign(this.lastContact || {}, { [h.side]: t }); this.onHit(h); }
+        this.punchTick(t);
         if (this.pre && this.pre.phase === 'fight' && this.coachOn !== false) this.pre.corner(o.limbs, t, hs);
         if (this.pre && this.pre.phase === 'fight') this.pre.breathe(o.limbs, t);
       } else if (this.koT >= 0 && this.pre && this.pre.phase === 'fight') this.pre.corner(o.limbs, t, []); // KO 뒤 두 손 들기
       this.targets = o;
+    }
+
+    // ---------- 주먹 발동 (Boxing Bob 방식) ----------
+    // 'start': 글러브를 바로 상대 쪽으로 내보낸다. 'punch': 0.11초 뒤 종류(스트레이트/훅/어퍼)와 높이가 정해진다.
+    punchEvent(e, o, t) {
+      const side = e.side, key = side === 'left' ? 'leftHand' : 'rightHand';
+      if (e.type === 'start') {
+        if (this.lastContact && t - (this.lastContact[side] || -1e9) < 300) return; // 방금 닿아서 맞힌 손
+        const l = o.limbs[key];
+        const height = l && l.pos.y < -0.2 ? 'body' : 'head';
+        const mv = this.mv;
+        mv.X = Math.min(2.5, mv.X + 0.45);
+        mv.throws = mv.throws.filter((x) => t - x < 1600); mv.throws.push(t);
+        if (mv.throws.length >= 4) { mv.throws = []; this.foot.back = Math.max(this.foot.back, 0.2 + Math.random() * 0.15); } // 연타를 맞으면 상대가 물러난다
+        this.pm[side] = { t0: t, side, key, kind: 'straight', height, power: 0.6, dur: 100, settled: false, done: false, from: l ? { x: l.pos.x, y: l.pos.y, z: l.pos.z } : null };
+        return;
+      }
+      const p = this.pm[side];
+      if (!p || p.done || p.settled) return;
+      p.kind = e.kind; p.height = e.height; p.power = e.power; p.settled = true;
+      p.dur = e.kind === 'straight' ? 100 : 140;
+    }
+    // 섞은 이동: 연타 압박으로 들어가고, 고개를 옆으로 기울이고 있으면 옆으로 돌고, 한 걸음 넘게 확실히 걸으면 그쪽으로 천천히 간다.
+    // 작은 상체 흔들림이나 카메라 거리 오차로는 위치가 바뀌지 않는다. 상대는 압박이 없으면 원래 거리로 돌아온다
+    moveTick(dt, o) {
+      const mv = this.mv, cl = (v, a, b) => Math.max(a, Math.min(b, v));
+      mv.X *= Math.exp(-dt / 0.9);
+      let vz = 0, vx = 0; // vz > 0 = 앞으로
+      if (mv.X > 0.8 && this.combat.oppDist > 0.5) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
+      const rz = o ? o.head.z : 0, sz = Math.abs(rz) > 0.2 ? Math.sign(rz) : 0;
+      mv.holdZ = sz && sz === mv.sz ? mv.holdZ + dt : 0; mv.sz = sz;
+      if (mv.holdZ > 0.35) vz += -sz * 0.7;
+      const hx = o ? o.head.x : 0, sx = Math.abs(hx) > 0.13 ? Math.sign(hx) : 0;
+      mv.holdX = sx && sx === mv.sx ? mv.holdX + dt : 0; mv.sx = sx;
+      if (mv.holdX > 0.4) vx = sx * Math.min(1, (Math.abs(hx) - 0.1) * 6) * 0.9;
+      const k = 1 - Math.exp(-dt * 8);
+      mv.vz += (vz - mv.vz) * k; mv.vx += (vx - mv.vx) * k;
+      let d = this.combat.oppDist - mv.vz * dt;
+      if (Math.abs(vz) < 0.01) d += (mv.base - d) * (1 - Math.exp(-dt / 2.5)); // 상대가 원래 거리로 돌아온다
+      mv.close = d < 0.5 ? mv.close + dt : 0;
+      if (mv.close > 1.4) { mv.close = 0; this.foot.back = Math.max(this.foot.back, 0.3); } // 너무 붙으면 떨어진다
+      this.combat.oppDist = cl(d, 0.42, 1.8);
+      mv.z = cl(mv.z + mv.vz * dt, -2, 2);
+      mv.x = cl(mv.x + mv.vx * dt, -2.2, 2.2);
+    }
+    // 주먹의 목표 지점 (상대 얼굴이나 몸통 표면을 살짝 지나는 곳)
+    punchTarget(p) {
+      const zs = this.combat.zones();
+      const z = p.height === 'body' ? zs[1] : zs[0];
+      const sx = p.side === 'left' ? -1 : 1;
+      return { x: z.x + sx * 0.04, y: z.y + (p.height === 'body' ? 0.04 : 0), z: z.z + z.r * 0.6, zone: z };
+    }
+    punchTick(t) {
+      const lead = this.combat.stance === 'southpaw' ? 'right' : 'left';
+      for (const side of ['left', 'right']) {
+        const p = this.pm[side];
+        if (!p) continue;
+        if (t - p.t0 > p.dur + 260) { this.pm[side] = null; continue; }
+        if (p.done || t - p.t0 < Math.max(p.dur, p.settled ? 0 : 115)) continue;
+        p.done = true;
+        const tg = this.punchTarget(p);
+        // 사거리: 팔 길이 + 어깨 회전 (상대가 멀면 헛친다)
+        const reach = Math.hypot(tg.x - (this.targets ? this.targets.head.x : 0), tg.z - (this.targets ? this.targets.head.z : 0));
+        if (reach > 0.95) { p.miss = true; this.whoosh && this.whoosh(side); continue; }
+        const type = p.kind === 'hook' ? (p.height === 'body' ? 'body_hook' : 'hook') : p.kind === 'upper' ? 'uppercut'
+          : (side === lead ? (p.height === 'body' ? 'body_jab' : 'jab') : (p.height === 'body' ? 'body_straight' : 'straight'));
+        const mult = tg.zone.mult, base = { straight: 6, hook: 9, upper: 10 }[p.kind] || 6;
+        const damage = Math.max(1, Math.round(base * (0.45 + p.power * 0.8) * mult));
+        this.combat.health = Math.max(0, this.combat.health - damage);
+        const speed = 3 + p.power * 5;
+        this.onHit({ limb: p.key, side, arm: true, zone: tg.zone.name, zoneLabel: tg.zone.label, speed, damage, point: { x: tg.x, y: tg.y, z: tg.z }, type, open: false, t, ko: this.combat.health <= 0, trig: true });
+      }
+    }
+    // 그려질 글러브 위치: 날아가는 중이면 추적 위치에서 목표로 갔다가 돌아온다 (훅은 옆으로 돌고, 어퍼는 밑에서 올라온다)
+    punchPos(side, pos) {
+      const p = this.pm[side];
+      if (!p) return pos;
+      const now = (this.tNow || 0) + (performance.now() - (this.tAt || performance.now()));
+      const a = now - p.t0, out = Math.max(p.dur, 100);
+      let s = a < out ? Math.sin((a / out) * Math.PI / 2) : Math.max(0, 1 - (a - out) / 260);
+      if (p.miss && a >= out) s = Math.max(0, 1 - (a - out) / 200);
+      s = Math.max(0, Math.min(1, s));
+      const tg = this.punchTarget(p);
+      const r = { x: pos.x + (tg.x - pos.x) * s, y: pos.y + (tg.y - pos.y) * s, z: pos.z + (Math.min(tg.z, pos.z) - pos.z) * s };
+      const sx = side === 'left' ? -1 : 1, arc = Math.sin(s * Math.PI);
+      if (p.kind === 'hook') r.x += sx * 0.22 * arc;
+      if (p.kind === 'upper') r.y -= 0.14 * arc * (1 - s);
+      return r;
     }
 
     // 맞은 자리에 대미지와 기술 이름을 띄운다. 이름을 경로로 짐작한 타격은 인식 결과가 곧(0.22초 안에) 오면 그 이름으로 바꿔 띄운다
@@ -723,7 +833,10 @@
 
       // 내 시점
       const cam = this.camera;
-      const hx = o ? o.head.x : 0, hy = o ? o.head.y : 0, hz = o ? o.head.z : 0;
+      const mixMove = this.moveMode !== 'step';
+      const hx = o ? o.head.x : 0, hy = o ? o.head.y : 0;
+      // 섞은 이동에서는 몸을 숙이거나 젖힌 만큼만 시점이 움직이고, 실제 위치 이동은 moveTick이 맡는다
+      const hz = o ? (mixMove ? Math.max(-0.1, Math.min(0.25, o.head.z)) : o.head.z) : 0;
       const camFollow = 1 - Math.exp(-dt * 12); // 시점은 손보다 차분하게 따라간다
       cam.position.x += (hx - cam.position.x) * camFollow;
       cam.position.y += (EYE + hy - cam.position.y) * camFollow;
@@ -758,12 +871,13 @@
         m.end.visible = m.seg.visible = m.seg2.visible = m.joint.visible = show;
         if (m.capE) m.capE.visible = m.capS.visible = show;
         if (!show) { m.has = false; if (m.hand) m.hand.g.visible = false; if (m.cut) m.cut.visible = false; continue; }
-        const tp = this.tmpV.set(l.pos.x, l.pos.y + EYE, l.pos.z);
+        const lp0 = l.arm && this.punchOn !== false && this.pm[l.side] ? this.punchPos(l.side, l.pos) : l.pos;
+        const tp = this.tmpV.set(lp0.x, lp0.y + EYE, lp0.z);
         // 글러브와 발은 상대 몸을 뚫고 들어가지 않는다: 닿은 자리에서 멈춘다
         if (this.koT < 0 && !preOn) {
           const rr = l.arm ? 0.05 : 0.07;
           for (const z of this.combat.zones()) {
-            const d2 = (l.pos.x - z.x) ** 2 + (l.pos.y - z.y) ** 2, R = z.r * 0.8 + rr;
+            const d2 = (lp0.x - z.x) ** 2 + (lp0.y - z.y) ** 2, R = z.r * 0.8 + rr;
             if (d2 < R * R) tp.z = Math.max(tp.z, z.z + Math.sqrt(R * R - d2));
           }
         }
@@ -944,8 +1058,15 @@
       ft.x += ft.vx * adt; ft.z += ft.vz * adt;
       ft.lean += (ft.vx * 0.09 - ft.lean) * Math.min(1, adt * 8);
       ft.dip += (Math.min(0.035, fsp * 0.04) - ft.dip) * Math.min(1, adt * 10); // 걸을 때 무릎을 굽혀 살짝 낮아진다
-      const oz = -this.combat.oppDist - ft.z;
-      this.mapper.maxFwd = Math.max(0, -oz - 0.3); // 상대를 뚫고 지나가지 않게
+      const fightNow = this.koT < 0 && this.calT < 0 && !preOn;
+      if (this.moveMode !== 'step' && fightNow) this.moveTick(adt, o);
+      if (!preOn && (!this.pre || this.pre.phase === 'fight' || !this.pre.phase)) {
+        if (this.moveMode !== 'step') this.world.position.set(-this.mv.x, 0, this.mv.z);
+        else this.world.position.set(0, 0, 0);
+      }
+      const wz = this.world.position.z;
+      const oz = -this.combat.oppDist - ft.z - wz;
+      this.mapper.maxFwd = this.moveMode !== 'step' ? 0.6 : Math.max(0, -oz - 0.3); // 상대를 뚫고 지나가지 않게
       for (const part of ['head', 'body']) {
         const r = rig[part];
         // 스프링: 밀렸다가 제자리로 돌아온다
@@ -1005,7 +1126,7 @@
       this.oppHead.rotation.x += dz2 * (0.22 + 0.08 * Math.sin(tt * 2.3));
       this.oppHead.rotation.z += dz2 * 0.18 * Math.sin(tt * 2.7);
       this.oppUpper.rotation.z += -hsx * 0.9;
-      this.combat.offset = { x: opp.position.x + hsx * 0.5, y: this.koT >= 0 ? 0 : bob - ft.dip, z: -ft.z };
+      this.combat.offset = { x: opp.position.x + this.world.position.x + hsx * 0.5, y: this.koT >= 0 ? 0 : bob - ft.dip, z: -ft.z };
       // 땀방울
       const dr = this.drops;
       for (let i = 0; i < dr.n; i++) {

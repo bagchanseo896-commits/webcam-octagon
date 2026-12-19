@@ -80,9 +80,12 @@
   <div style="color:var(--dim);font-size:12px">기본은 꺼짐(0%): 내 움직임 그대로 판정해요. 올리면 인식된 타격을 상대 쪽으로 끌어 줍니다.</div>
   <label>상대와의 거리 <b id="vDist">0.70m</b></label>
   <input id="dist" type="range" min="0.5" max="1.6" step="0.05" value="0.7" />
+  <label>이동 방식</label>
+  <select id="moveMode"><option value="mix">섞기: 연타로 압박 전진 + 고개 기울여 돌기 + 크게 걸으면 이동</option><option value="step">실제 걸음 확대 (예전 방식)</option></select>
   <label>걸음 확대 <b id="vStep">2.5배</b></label>
   <input id="step" type="range" min="1" max="4" step="0.5" value="2.5" />
-  <div style="color:var(--dim);font-size:12px">실제로 앞뒤로 움직인 거리를 이만큼 키워서 다가가고 물러나요.</div>
+  <div style="color:var(--dim);font-size:12px">'실제 걸음 확대'일 때만 쓰여요. 움직인 거리를 이만큼 키워요.</div>
+  <label style="color:var(--text)"><input id="punchOn" type="checkbox" checked /> 주먹 발동 판정 (뻗는 동작을 잡아 글러브를 상대에게 내보냄)</label>
   <label>자세</label>
   <select id="stance"><option value="orthodox">오소독스 (왼손 앞)</option><option value="southpaw">사우스포 (오른손 앞)</option></select>
   <label style="color:var(--text)"><input id="hq" type="checkbox" checked /> 고화질 그래픽 (끊기면 끄기)</label>
@@ -93,10 +96,10 @@
   <div class="row"><button id="recenter" class="ghost">기준 자세 다시 잡기 (R)</button><button id="again" class="ghost">처음 화면</button></div>
 </div>
 
-<div id="calib"><div id="calibT"></div><div id="calibN"></div><div id="calibS">이 자리와 자세가 기준이 됩니다. 끝나면 걸은 만큼 다가가고 물러나요.</div></div>
+<div id="calib"><div id="calibT"></div><div id="calibN"></div><div id="calibS">이 자리와 자세가 기준이 됩니다. 끝나면 주먹 연타로 들어가고, 크게 걸으면 이동해요.</div></div>
 <div id="msg" class="hud">
   <h1>🥊 웹캠 옥타곤</h1>
-  <p id="msgText">카메라에서 2~3m 떨어져 서면 화면 속 글러브가 내 손을 그대로 따라와요. 실제로 상대 몸에 닿아야 맞고, 빠르게 칠수록 세게 들어가요.<br>라커룸에서 코치와 미트를 친 뒤 입장해서 경기를 시작해요. 바로 싸우려면 Enter(건너뛰기)를 누르세요. 소리를 켜 두세요.</p>
+  <p id="msgText">카메라에서 2~3m 떨어져 서면 화면 속 글러브가 내 손을 그대로 따라와요. 주먹을 뻗으면 글러브가 상대에게 날아가 맞고, 연타를 치면 앞으로 압박해 들어가요. 고개를 옆으로 기울이고 있으면 옆으로 돌고, 한 걸음 넘게 걸으면 그쪽으로 이동해요.<br>라커룸에서 코치와 미트를 친 뒤 입장해서 경기를 시작해요. 바로 싸우려면 Enter(건너뛰기)를 누르세요. 소리를 켜 두세요.</p>
   <label style="display:block;margin-bottom:12px;color:var(--dim);font-size:13px;pointer-events:auto"><input id="fingers" type="checkbox" checked /> 손가락·고개 방향까지 추적 (컴퓨터가 느리면 끄세요)</label>
   <div class="row"><button id="start">카메라로 시작</button><button id="demo" class="ghost">웹캠 없이 데모 보기</button></div>
 </div>
@@ -105,6 +108,7 @@
 <script src="detector.js"></script>
 <script src="bodymap.js"></script>
 <script src="combat.js"></script>
+<script src="punch.js"></script>
 <script src="tracker.js"></script>
 <script src="fighter-tex.js"></script>
 <script src="fighter-data.js"></script>
@@ -192,6 +196,8 @@
   $('hq').onchange = (e) => game.setQuality(e.target.checked);
   $('look').onchange = (e) => { game.headLook = e.target.checked; };
   $('coach').onchange = (e) => { game.coachOn = e.target.checked; };
+  $('moveMode').onchange = (e) => { game.moveMode = e.target.value; game.setStepGain(+$('step').value); game.mv.x = game.mv.z = 0; };
+  $('punchOn').onchange = (e) => { game.punchOn = e.target.checked; };
   $('replayPre').onclick = () => { if (!game.pre) return; game.koT = -1; game.ui.ko(false); game.combat.reset(); game.ui.health(1); game.pre.koS = null; game.pre.start(); };
   $('recenter').onclick = () => (mode === 'cam' ? game.calibrate(3) : game.recenter());
   addEventListener('keydown', (e) => { if ((e.key === 'r' || e.key === 'R') && mode === 'cam') game.calibrate(3); });

@@ -6,6 +6,8 @@
 (function (root) {
   'use strict';
 
+  const REST_ON = !(typeof process !== 'undefined' && process.env && process.env.RZ === '0'); // 쉬는 손 깊이 보정
+  const PERSP_H = !(typeof process !== 'undefined' && process.env && process.env.PH === '0'); // 높이를 원근 보정해서 잰다
   const P = {
     nose: 0, lEye: 2, rEye: 5, lEar: 7, rEar: 8, lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16,
     lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnkle: 27, rAnkle: 28,
@@ -234,16 +236,22 @@
           this.distSource = 'body';
         }
         // 숙이는 동안에는 얼굴·몸통 크기가 달라 보여 거리가 바뀐 것처럼 읽힌다: 8cm 넘게 숙였으면 숙이기 직전 값을 유지한다
-        const duckNow = this.base ? -(ny - this.base.y) / this.scale : 0;
+        // 높이는 카메라 중심선에서 잰 실제 높이(m)로 본다: 화면 위치 / 크기. 카메라가 머리보다 낮으면 다가갈 때 머리가 화면 위로 올라가는데,
+        // 화면 위치만 보면 그걸 일어선 것으로 읽어 시야가 갑자기 높아진다
+        const cy = 0.5 / this.aspect, hNow = PERSP_H ? -(ny - cy) / this.scale : 0;
+        const duckNow = this.base ? (PERSP_H ? hNow - this.base.h : -(ny - this.base.y) / this.scale) : 0;
         if (duckNow < -0.08 && this.lastMove !== undefined) move = this.lastMove;
         else this.lastMove = move;
         // 실제 걸음 확대: 작은 움직임(상체 흔들림, 체중 이동)은 거의 그대로 두고, 확실히 걸은 만큼만 stepGain배로 키운다.
         // 그래야 제자리에서는 화면이 출렁이지 않고, 한 걸음 디디면 원하는 만큼 다가간다. 상대 바로 앞(maxFwd)에서 멈춘다
         head.z = -Math.max(-1.5, Math.min(this.maxFwd, this.amp(move)));
         if (settling || !this.lockBase) this.scale0 += (this.scale - this.scale0) * Math.min(1, dt / (settling ? 0.4 : 60)); // 기준은 아주 천천히 따라간다
-        if (!this.base) this.base = { x: nx, y: ny };
+        if (!this.base) this.base = { x: nx, y: ny, h: hNow };
+        if (this.base.h === undefined) this.base.h = hNow;
         head.x = -(nx - this.base.x) / this.scale; // 화면 오른쪽 = 내 왼쪽
-        head.y = -(ny - this.base.y) / this.scale;
+        head.y = PERSP_H ? hNow - this.base.h : -(ny - this.base.y) / this.scale;
+        // 선 자세보다 높이 올라가는 일은 거의 없다 (까치발 정도): 그보다 높게 읽히면 카메라 쪽으로 다가가거나 몸을 숙였다 편 착시다
+        if (head.y > 0.05) head.y = 0.05 + (head.y - 0.05) * 0.15;
         // 사이드 스텝 확대: 골반(안 보이면 어깨) 중심이 옆으로 움직인 만큼을 걸음 배율로 키운다. 머리만 기울이는 피하기는 그대로 1배
         const hipOk = ok(P.lHip) && ok(P.rHip);
         const cx = hipOk ? (raw[P.lHip].x + raw[P.rHip].x) / 2 : (raw[P.lShoulder].x + raw[P.rShoulder].x) / 2;
@@ -261,6 +269,7 @@
         const follow = this.lockBase && !settling ? Math.min(1, dt / 45) : Math.min(1, dt / (moved > 0.08 ? 8 : 1.5));
         this.base.x += (nx - this.base.x) * follow;
         this.base.y += (ny - this.base.y) * follow;
+        this.base.h += (hNow - this.base.h) * follow;
       }
       // 시점은 손보다 훨씬 차분하게: 1cm 안쪽의 흔들림은 버리고, 천천히 따라간다
       const hd = this.headHold || (this.headHold = { x: 0, y: 0, z: 0 });
@@ -394,6 +403,20 @@
         };
         const end = this.filt(key, toGame(pc, cz), dt, cutoff, beta);
         const mid = this.filt(key + 'mid', toGame(pb, bz), dt, cutoff, beta); // 팔꿈치도 손과 같은 빠르기로 따라간다
+        // 쉬는 손(가드) 깊이 보정: 실제 웹캠은 얼굴 앞에 든 손을 실제보다 훨씬 앞(40cm 넘게)으로 읽는다.
+        // 손이 느릴 때의 앞뒤 위치를 천천히 배워 두고, 그게 가드 자리(눈 앞 20cm)보다 앞이면 그만큼 당긴다. 뻗을수록 덜 당긴다
+        if (L.arm && REST_ON) {
+          const rz = this.restZ || (this.restZ = {});
+          const rel = end.z - headF.z;
+          if (rz[key] === undefined) rz[key] = -0.2;
+          const pvs = this.prev[key] ? Math.hypot(end.x - this.prev[key].x, end.y - this.prev[key].y, end.z - this.prev[key].z) / dt : 0;
+          if (visible && pvs < 0.8) rz[key] += (rel - rz[key]) * Math.min(1, dt / 4);
+          const corr = Math.min(0.45, Math.max(0, -0.2 - rz[key]));
+          if (corr > 0) {
+            const ext = Math.max(0, rz[key] - rel), w = Math.min(1, Math.max(0.4, 1 - ext / 0.6));
+            end.z += corr * w; mid.z += corr * w * 0.6;
+          }
+        }
         const rootPos = this.filt(key + 'root', toGame(pa, pa.z), dt, cutoff * 0.5, beta * 0.6); // 어깨(골반) 위치
         const pv = this.prev[key];
         const vel = pv ? { x: (end.x - pv.x) / dt, y: (end.y - pv.y) / dt, z: (end.z - pv.z) / dt } : { x: 0, y: 0, z: 0 };
@@ -450,9 +473,14 @@
       if (!this.scale || !ok(P.nose) || !ok(P.lEar) || !ok(P.rEar) || !ok(P.lEye) || !ok(P.rEye)) return cur;
       const A = this.aspect;
       const hw = 0.15 * this.scale; // 머리 너비 약 15cm가 화면에서 차지하는 길이
-      // 손이 얼굴을 가리면 눈·코·귀 위치가 엉뚱하게 튄다. 그동안은 고개 방향을 그대로 둔다
+      // 손이 얼굴을 가리면(가드) 눈·코·귀 위치가 엉뚱하게 튄다. 그동안은 고개 방향을 천천히 정면으로 되돌린다.
+      // (예전에는 그대로 붙잡아 두어서, 손을 올리는 순간의 잘못 읽힌 값으로 가드 내내 시야가 위로 들려 있었다)
       for (const w of [P.lWrist, P.rWrist]) {
-        if (raw[w] && Math.hypot(raw[w].x - raw[P.nose].x, (raw[w].y - raw[P.nose].y) / A) < hw * 0.8) return cur;
+        if (raw[w] && Math.hypot(raw[w].x - raw[P.nose].x, (raw[w].y - raw[P.nose].y) / A) < hw * 1.4) {
+          const k = Math.exp(-dt / 0.5);
+          this.rot = { yaw: cur.yaw * k, pitch: cur.pitch * k, roll: cur.roll * k };
+          return this.rot;
+        }
       }
       const ex = (raw[P.lEar].x + raw[P.rEar].x) / 2, ey = (raw[P.lEar].y + raw[P.rEar].y) / 2 / A;
       const earW = Math.abs(raw[P.lEar].x - raw[P.rEar].x);
@@ -462,10 +490,10 @@
       const clamp = (v, m) => Math.max(-m, Math.min(m, v));
       const rx = (raw[P.nose].x - ex) / hw, ry = (raw[P.nose].y / A - ey) / hw;
       if (this.pitch0 === null) this.pitch0 = ry;
-      this.pitch0 += (ry - this.pitch0) * Math.min(1, dt / 6); // 평소 고개 높이는 천천히 따라간다
+      this.pitch0 += (ry - this.pitch0) * Math.min(1, dt / 3); // 평소 고개 높이는 천천히 따라간다
       const target = {
         yaw: clamp(Math.asin(clamp(rx / 0.6, 1)), 0.6), // +면 내 왼쪽을 본다
-        pitch: clamp(Math.asin(clamp((ry - this.pitch0) / 0.6, 1)), 0.45), // +면 아래를 본다
+        pitch: Math.max(-0.1, clamp(0.5 * Math.asin(clamp((ry - this.pitch0) / 0.6, 1)), 0.3)), // +면 아래를 본다 (위로 젖히는 건 웹캠이 잘못 읽는 경우가 많아 작게)
         roll: clamp(Math.atan2((raw[P.lEye].y - raw[P.rEye].y) / A, eyeDx), 0.35), // +면 왼쪽 어깨 쪽으로 기울임
       };
       const f = this.rotF || (this.rotF = [new OneEuro(0.5, 0.6), new OneEuro(0.5, 0.6), new OneEuro(0.5, 0.6)]);
