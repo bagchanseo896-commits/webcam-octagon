@@ -106,7 +106,7 @@
       return limbs;
     }
 
-    // 인식기가 이름을 붙이지 못한 타격은 움직인 방향과 맞은 부위로 이름을 붙인다 (화면 표시용)
+    // 인식기가 이름을 붙이지 못한 타격은 최근 0.2초 동안 움직인 방향과 맞은 부위로 이름을 붙인다 (화면 표시용)
     guessType(l, vel, z) {
       const ax = Math.abs(vel.x), ay = Math.abs(vel.y), az = Math.abs(vel.z);
       if (!l.arm) {
@@ -232,7 +232,7 @@
           damage = Math.round(damage);
           this.health = Math.max(0, this.health - damage);
           this.lastHit[key] = t;
-          hits.push({ limb: key, side: l.side, arm: l.arm, zone: z.name, zoneLabel: z.label, speed, damage, point: pt, type: recognized ? recognized.type : this.guessType(l, vel, z), guessed: !recognized, open, t, ko: this.health <= 0 });
+          hits.push({ limb: key, side: l.side, arm: l.arm, zone: z.name, zoneLabel: z.label, speed, damage, point: pt, type: recognized ? recognized.type : this.guessType(l, { x: cur.x - first.x, y: cur.y - first.y, z: cur.z - first.z }, z), guessed: !recognized, open, t, ko: this.health <= 0 });
           break;
         }
       }
