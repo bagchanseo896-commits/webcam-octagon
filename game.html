@@ -292,7 +292,7 @@
   }
 
   // ---- 플레이 기록: 영상이 아니라 관절 좌표와 판정 결과만 저장한다 (실제 동작으로 인식을 고치는 데 쓴다) ----
-  const rec = { v: 1, started: null, aspect: 1, mode: '', frames: [], log: [], saved: 0 };
+  const rec = { v: 3, started: null, aspect: 1, mode: '', frames: [], log: [], saved: 0 };
   const r4 = (v) => Math.round(v * 10000) / 10000, r3 = (v) => Math.round(v * 1000) / 1000;
   const REC_MS = 75000; // 75초 기록하면 자동으로 저장한다
   function record(res, now) {
@@ -327,6 +327,10 @@
     const orig = ui[k];
     ui[k] = (x) => { if (rec.started !== null && rec.frames.length) rec.log.push({ t: rec.frames[rec.frames.length - 1].t, k, x: typeof x === 'string' ? x : { d: x.damage, z: x.zone, ty: x.type, sp: r3(x.speed || 0) } }); return orig(x); };
   }
+  // 주먹이 나간 순간·헛침·막힘도 적는다 (다음에 기록을 볼 때 실제 화면에서 무슨 일이 있었는지 알 수 있게)
+  const recLog = (k, x) => { if (rec.started !== null && rec.frames.length) rec.log.push({ t: rec.frames[rec.frames.length - 1].t, k, x }); };
+  { const sp0 = game.startPunch.bind(game); game.startPunch = (side, kind, height, power, t) => { const r = sp0(side, kind, height, power, t); if (r) recLog('start', side + ':' + (kind || 'trig') + ':' + height + ':' + r3(power || 0)); return r; }; }
+  for (const k of ['missed', 'blocked']) { const orig = ui[k]; ui[k] = (...a) => { recLog(k, k === 'blocked' && a[1] ? 'broke' : ''); return orig(...a); }; }
   $('saveRec').onclick = () => saveRec(false);
 
   // ---- 데모: 시뮬레이터가 만든 동작을 웹캠 대신 넣는다 ----
