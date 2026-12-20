@@ -774,6 +774,13 @@
       const cl = (v) => Math.max(0, Math.min(1, v)), gate = ad ? cl((ad.fo[1] + 0.6) / 0.25) * cl((0.75 - ad.fo[1]) / 0.25) * cl((0.2 - ad.up[1]) / 0.3) : 1; // 팔을 머리 위로 든 것도 뻗기가 아니다
       const x = gate * Math.max(0, Math.min(1, (b - e.base - lo) / span));
       e.v += (x - e.v) * Math.min(1, dt * (x > e.v ? 30 : 12)); // 뻗을 때는 바로, 접을 때는 조금 부드럽게
+      // 그릴 팔꿈치 각도: 잰 각도를 그대로 쓴다. 다만 웹캠은 앞으로 뻗는 팔을 덜 펴진 것으로 읽으므로, 그 사람이 가장 많이 폈을 때(최근 1분의 최대)가
+      // 다 편 팔(172도)이 되도록 가드 각도 위쪽만 조금 늘린다 (실제로 다 펴지는 사람은 그대로 1:1)
+      e.mx = Math.max((e.mx || 0) * Math.exp(-dt / 60), b - e.base);
+      const kk = Math.max(1, Math.min(this.bendGainMax || 1.6, (172 - e.base) / Math.max(40, e.mx)));
+      const bm = b <= e.base ? b : Math.min(176, e.base + (b - e.base) * kk);
+      e.bm = e.bm === undefined ? bm : e.bm + (bm - e.bm) * Math.min(1, dt * 40);
+      e.gate = gate;
       return e.v;
     }
     // 방향으로 그린 팔: 어깨(몸에 붙은 고정 위치) -> 팔꿈치 -> 손. 주먹이 날아가는 중이면 손을 목표로 보내고 팔꿈치는 두 마디 IK로 푼다
@@ -804,11 +811,24 @@
           if (H.y < -0.27) H.y = -0.27 + (H.y + 0.27) * 0.15; if (H.y < -0.31) H.y = -0.31; if (H.z > -0.4) H.z = -0.4; // 손을 축 늘어뜨려도 글러브 윗부분은 화면 아래에 남는다
           if (sx * H.x > 0.36) H.x = sx * (0.36 + (sx * H.x - 0.36) * 0.3);
         }
-        // 주먹이 날아가는 중이 아니어도 실제로 팔을 뻗고 있으면 화면의 팔도 그만큼 앞으로 크게 뻗는다 (천천히 밀어도, 뻗은 채로 있어도 같다)
-        if (rx > 0.02 && !(this.punchOn !== false && this.pm[l.side])) {
-          const R = m.L1 + m.L2, w = rx * (2 - rx) * 0.95;
-          const fx = sx * 0.11 + (H.x - sx * 0.25) * 0.35, fy = -0.1 + (H.y + 0.25) * 0.6, fz = -Math.sqrt(Math.max(0.05, R * R * 1.12 - fx * fx));
-          H.x += (fx - H.x) * w; H.y += (fy - H.y) * w; H.z += (fz - H.z) * w;
+        // 팔꿈치 각도와 팔 거리를 실제 팔과 같게: 어깨에서 손까지의 거리를 잰 팔꿈치 각도로 정한다 (그러면 그려지는 팔꿈치도 그 각도로 꺾인다).
+        // 방향은 추적한 팔 방향을 쓰되, 앞으로 뻗을수록 상대 쪽을 겨눈다 (웹캠은 앞뒤 방향을 잘 못 읽는다). 주먹이 날아가는 중에는 목표가 따로 있다
+        const rb = this.rext && this.rext[l.side];
+        if (rb && rb.bm !== undefined && this.bendReach !== false && !(this.punchOn !== false && this.pm[l.side])) {
+          const L1 = m.L1, L2 = m.L2, bm = rb.bm / 57.3, maxR = (L1 + L2) * 0.995;
+          const R = Math.min(maxR, Math.sqrt(Math.max(0.01, L1 * L1 + L2 * L2 - 2 * L1 * L2 * Math.cos(bm))));
+          let dx = H.x - S.x, dy = H.y - S.y, dz = H.z - S.z; const d0 = Math.hypot(dx, dy, dz) || 1e-3; dx /= d0; dy /= d0; dz /= d0;
+          const w = rx * (2 - rx) * 0.9;
+          if (w > 0.01) { // 앞으로 뻗는 중: 상대 쪽(화면 가운데 조금 아래)을 겨눈다. 손의 좌우·높이는 조금 남긴다
+            const fx = sx * 0.11 + (H.x - sx * 0.25) * 0.35, fy = -0.1 + (H.y + 0.25) * 0.6, fz = -Math.sqrt(Math.max(0.05, maxR * maxR * 1.12 - fx * fx));
+            let ax = fx - S.x, ay = fy - S.y, az = fz - S.z; const an = Math.hypot(ax, ay, az) || 1; ax /= an; ay /= an; az /= an;
+            dx += (ax - dx) * w; dy += (ay - dy) * w; dz += (az - dz) * w; const n = Math.hypot(dx, dy, dz) || 1; dx /= n; dy /= n; dz /= n;
+          }
+          // 손을 늘어뜨리거나 머리 위로 든 곧은 팔은 화면 밖으로 나가는 팔이라 가드 자리 제한을 그대로 둔다
+          const ext0 = Math.max(0, Math.min(1, (rb.bm - 110) / 40)), g = this.bendAll !== false ? 1 : Math.max(rb.gate === undefined ? 1 : rb.gate, 1 - ext0);
+          const dist = d0 + (R - d0) * g;
+          H.set(S.x + dx * dist, S.y + dy * dist, S.z + dz * dist);
+          if (H.z > -0.36) H.z = -0.36; if (H.y < (this.bendAll !== false ? -0.6 : -0.31)) H.y = this.bendAll !== false ? -0.6 : -0.31; // 눈 바로 앞이나 화면 아래로 사라지지는 않게
         }
         // 상대 주먹을 가드로 받으면 내 글러브가 얼굴 쪽으로 밀렸다 돌아온다 (맞은 쪽이 더)
         const gk = this.gKnock; if (gk && gk.v > 0.01) { const w = gk.v * (gk.side === l.side ? 1 : 0.5); H.z += 0.09 * w; H.y -= 0.03 * w; H.x -= sx * 0.03 * w; } }
