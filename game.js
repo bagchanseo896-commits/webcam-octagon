@@ -372,7 +372,7 @@
       for (const key of ['leftHand', 'rightHand']) {
         const m = this.me[key];
         m.capE = new T.Mesh(capGeo, capMatS); m.capS = new T.Mesh(capGeo, capMatS);
-        m.capE.scale.setScalar(0.058); m.capS.scale.set(0.078, 0.082, 0.078);
+        m.capE.scale.setScalar(0.05); m.capS.scale.set(0.078, 0.082, 0.078);
         for (const c of [m.capE, m.capS]) { c.visible = false; c.castShadow = true; c.frustumCulled = false; this.scene.add(c); }
         // 위팔이 잘린 자리를 막는 살색 단면 (속이 빈 조각으로 보이지 않게)
         m.cut = new T.Mesh(new T.CircleGeometry(1, 24), new T.MeshBasicMaterial({ color: new T.Color(0.33, 0.21, 0.16), side: T.DoubleSide }));
@@ -946,7 +946,7 @@
       rig.vy += (4 + 9 * Math.max(0, -vz / n) + 4 * Math.max(0, vy / n)) * k;
       if (part === 'head') { this.rig.body.vx += (vx / n) * 4 * k; this.rig.body.vy += 3 * k; }
       else if (h.zone === 'body' && !light) { const fo = this.rig.fold || (this.rig.fold = { x: 0, v: 0 }); fo.v += 7 * k; rig.vy *= 0.35; } // 몸통을 맞으면 뒤로 젖혀지지 않고 '윽' 하며 앞으로 접힌다
-      this.rig.flash[part] = 0.35 * k; // 맞은 자리가 살짝 붉어지는 정도만
+      this.rig.flash[part] = 0.14 * Math.min(1, k); // 맞은 자리가 살짝 붉어지는 정도만
       this.impactFx(h.point, 0.35 + 0.65 * k);
       if (this.oppGuard && h.zone !== 'leg') this.oppGuard.onHit(h.zone, h.damage, this.poseNow());
       this.shake = Math.max(this.shake, 0.006 + 0.022 * k);
