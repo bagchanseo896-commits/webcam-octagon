@@ -874,7 +874,7 @@
       this.shake = Math.max(this.shake, 0.006);
       this.rig.body.vy += 1.2 * b.power; this.rig.head.vy += 0.8 * b.power;
       this.impactFx(b.point, 0.25, true);
-      try { const ac = this.initAudio(); if (ac) { const now = ac.currentTime, v = 0.3 + 0.4 * b.power; this.burst(900, 0.8, 0.05, 0.7 * v, 'bandpass', now); this.burst(260, 0.7, 0.07, 0.6 * v, 'lowpass', now); } } catch (e) { /* */ }
+      try { const ac = this.initAudio(); if (ac) { const now = ac.currentTime, v = 0.3 + 0.4 * b.power; this.burst(900, 0.8, 0.05, 2.6 * v, 'bandpass', now); this.burst(260, 0.7, 0.08, 1.8 * v, 'lowpass', now); } } catch (e) { /* */ }
       if (this.ui.blocked) this.ui.blocked(this.project(b.point), broke);
       if (broke) { this.cheer(0.5); this.shake = Math.max(this.shake, 0.015); this.foot.back = Math.max(this.foot.back, 0.15); }
       this.stats.blocked = (this.stats.blocked || 0) + 1;
@@ -993,7 +993,7 @@
       try {
         const ac = this.initAudio();
         if (!ac) return;
-        const now = ac.currentTime, v = 0.35 + 0.65 * k, pitch = 0.9 + Math.random() * 0.2;
+        const now = ac.currentTime, v = 0.6 + 0.6 * k, pitch = 0.9 + Math.random() * 0.2;
         const tone = (f0, f1, dur, vol) => {
           const o = ac.createOscillator(), g = ac.createGain();
           o.type = 'sine';
@@ -1041,7 +1041,7 @@
         if (!ac || !this.noise) return;
         this.swingT = this.swingT || {};
         this.swingT[side + 'Hand'] = this.poseNow();
-        this.burst(1000, 1.4, 0.1, 0.12 + 0.14 * (power || 0.5), 'bandpass', ac.currentTime, 2600);
+        this.burst(1000, 1.4, 0.11, 0.7 + 0.7 * (power || 0.5), 'bandpass', ac.currentTime, 2600);
       } catch (e) { /* 소리는 없어도 된다 */ }
     }
     // 주먹·발을 빠르게 휘두르면 바람 가르는 소리
@@ -1053,7 +1053,7 @@
         if (!l || !l.visible || l.heldOver || l.speed < (l.arm ? 4.5 : 5.5) || t - (this.swingT[key] || -1e9) < 380) continue;
         this.swingT[key] = t;
         const now = this.audio.currentTime, v = Math.min(1, (l.speed - 3.5) / 6);
-        this.burst(l.arm ? 900 : 600, 1.4, l.arm ? 0.11 : 0.16, 0.1 + 0.16 * v, 'bandpass', now, l.arm ? 2400 : 1700);
+        this.burst(l.arm ? 900 : 600, 1.4, l.arm ? 0.11 : 0.16, 0.5 + 0.7 * v, 'bandpass', now, l.arm ? 2400 : 1700);
       }
     }
 
