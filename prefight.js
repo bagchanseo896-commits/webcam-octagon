@@ -571,6 +571,8 @@
       const ft = g.foot;
       ft.x = ft.vx = ft.vz = 0; ft.z = quick ? 0 : 0.35;
       g.combat.reset(); g.ui.health(1);
+      g.playerHealth = g.playerMax; if (g.ui.playerHealth) g.ui.playerHealth(1);
+      this.fightT0 = Date.now(); // 경기 시간: 승리 발표 때 '1라운드 몇 분 몇 초'로 읽는다
       this.phase = 'fight';
       this.crowd(0.035, 9000, 1.5);
       if (this.mus && this.mus.on) this.musicSet(0, 7000, 0.8);
@@ -933,7 +935,8 @@
       const cues = [
         [0.4, () => this.speak('그만!', 'ref')],
         [2.2, () => { this.caption(undefined, '심판이 경기를 중단했습니다'); }],
-        [3.4, () => { this.speak('케이오! 승자, 레드 코너!', 'ann'); this.lower('RED', 'YOU', 'KO 승'); this.roar(1, 3); this.crowd(0.12, 9000, 2.5); }],
+        [3.4, () => { const el = Math.max(1, Math.round((Date.now() - (this.fightT0 || Date.now())) / 1000)), rd = Math.floor(el / 300) + 1, mm = Math.floor((el % 300) / 60), ss = el % 60;
+          this.speak(`레퍼리 스톱! ${rd}라운드 ${mm ? mm + '분 ' : ''}${ss}초, 케이오 승! 승자, 홍코너 도전자!`, 'ann'); this.lower('RED', 'YOU', `KO 승 · ${rd}R ${mm}:${String(ss).padStart(2, '0')}`); this.roar(1, 3); this.crowd(0.12, 9000, 2.5); this.fightT0 = Date.now() + 4000; }],
         [6.6, () => { this.lower(null); this.caption(undefined, ''); }],
       ];
       while (s.cue < cues.length && s.t >= cues[s.cue][0]) cues[s.cue++][1]();

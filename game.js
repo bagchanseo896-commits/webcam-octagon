@@ -51,8 +51,10 @@
         onHit(zone, damage, now) {
           this.hits = this.hits.filter((x) => now - x.t < 2600); this.hits.push({ t: now, zone });
           const nh = this.hits.filter((x) => x.zone === 'head').length, nb = this.hits.length - nh;
-          if (zone === 'head' && this.mode !== 'high' && (nh >= 2 || damage >= 14)) { this.set('high', now, 2200 + Math.random() * 900, 260); this.hits = []; }
-          else if (zone !== 'head' && this.mode !== 'low' && (nb >= 2 || damage >= 12)) { this.set('low', now, 2000 + Math.random() * 800, 260); this.hits = []; }
+          // 단계가 높을수록 가드가 빨리 올라온다 (상급: 한 대만 맞아도 바로 막는다)
+          const lv = G.ai ? G.ai.level : 'mid', dl = lv === 'hard' ? 150 : lv === 'mid' ? 260 : 420, need = lv === 'hard' ? 1 : 2;
+          if (zone === 'head' && this.mode !== 'high' && (nh >= need || damage >= 14)) { this.set('high', now, 2200 + Math.random() * 900, dl); this.hits = []; }
+          else if (zone !== 'head' && this.mode !== 'low' && (nb >= need || damage >= 12)) { this.set('low', now, 2000 + Math.random() * 800, dl); this.hits = []; }
         },
         // 막아도 계속 두들기면 가드가 무너진다: 3초 안에 세 번 막으면 손이 풀려 잠깐 무방비가 된다
         onBlocked(now) {
