@@ -233,12 +233,12 @@
       const padSide = new T.MeshStandardMaterial({ color: 0x111215, roughness: 0.6 });
       const padFaceM = (k) => new T.MeshStandardMaterial({ map: faceT, roughness: 0.55, emissive: new T.Color(0xff2a10), emissiveIntensity: 0, color: 0xffffff, name: 'pad' + k });
       this.pads = ['L', 'R'].map((k) => {
-        const geo = new T.CylinderGeometry(0.11, 0.115, 0.055, 28);
+        const geo = new T.CylinderGeometry(0.135, 0.14, 0.06, 28);
         const fm = padFaceM(k);
         const m = new T.Mesh(geo, [padSide, fm, padSide]);
         m.rotation.order = 'YXZ'; m.rotation.x = Math.PI / 2; m.castShadow = true;
         L.add(m);
-        return { k, m, fm, home: new T.Vector3(k === 'L' ? -0.17 : 0.17, EYE - 0.1, -0.64), off: 0, v: 0, glow: 0, hk: 0 };
+        return { k, m, fm, home: new T.Vector3(k === 'L' ? -0.19 : 0.19, EYE - 0.1, -0.6), off: 0, v: 0, glow: 0, hk: 0 };
       });
     }
 
@@ -491,13 +491,14 @@
       const g = this.g;
       try { const ac = g.initAudio(); if (!ac) return; g.burst(160, 0.7, 0.09, 0.12 * (k || 1), 'lowpass', ac.currentTime); } catch (e) { /* */ }
     }
-    padPop(k) {
+    padPop(k, hard) {
       const g = this.g;
       try {
         const ac = g.initAudio(); if (!ac) return;
-        const now = ac.currentTime, v = 0.4 + 0.6 * k;
+        const now = ac.currentTime, v = (0.4 + 0.6 * k) * (hard ? 2.2 : 1);
         g.burst(1500, 1.1, 0.045, 0.9 * v, 'bandpass', now); // 미트가 '팡'
         g.burst(500, 0.8, 0.08, 0.6 * v, 'lowpass', now);
+        if (hard) { g.burst(2800, 1.4, 0.02, 0.8 * v, 'bandpass', now); g.burst(140, 0.7, 0.14, 0.9 * v, 'lowpass', now); } // 가죽이 터지는 날카로운 소리 + 묵직한 울림
       } catch (e) { /* */ }
     }
 
@@ -604,10 +605,28 @@
     // 주먹 발동 판정에서 주먹이 나왔다: 부른 미트에 맞은 것으로 친다
     trigPunch(side, t) {
       const rh = this.recHook || (this.recHook = { left: -1e9, right: -1e9 });
-      rh[side] = t;
+      if (!(this.g && this.g.punchOn !== false)) rh[side] = t;
       if (this.phase !== 'locker' || !this.drill || !this.drill.seq) return;
       const want = this.drill.seq[this.drill.i], pd = this.pads && this.pads.find((q) => q.k === want);
-      if (pd) pd.near = { side, t };
+      if (pd && !(this.g && this.g.punchOn !== false)) pd.near = { side, t }; // 발사 판정을 쓰면 글러브가 닿는 순간(padHit)에 맞힌다
+    }
+    // 발사된 글러브가 미트에 닿는 순간 (game.punchFrame이 부른다): 미트가 뒤로 밀리고 '팡' 소리가 난다
+    padHit(side, power, kind) {
+      if (this.phase !== 'locker' || !this.drill || !this.drill.seq) return false;
+      const d = this.drill, want = d.seq[d.i], pd = this.pads && this.pads.find((q) => q.k === want);
+      if (!pd) return false;
+      const g = this.g, k = Math.max(0.35, Math.min(1, power || 0.6));
+      pd.lastT = g.tNow || 0;
+      pd.v -= 1.5 + 1.9 * k; // 코치 팔이 밀려났다 돌아온다
+      pd.tw = (pd.tw || 0) + (pd.k === 'L' ? 1 : -1) * (0.25 + 0.35 * k);
+      this.padPop(0.55 + 0.45 * k, true);
+      g.shake = Math.max(g.shake || 0, 0.008 + 0.014 * k);
+      g.fovKick = Math.max(g.fovKick || 0, 1.6 * k);
+      if (g.impactFx) g.impactFx({ x: pd.m.position.x, y: pd.m.position.y - EYE, z: pd.m.position.z }, 0.3 + 0.5 * k);
+      this.coachJolt = Math.max(this.coachJolt || 0, 0.5 + 0.5 * k);
+      d.i++;
+      if (d.i >= d.seq.length) { d.seq = null; d.combo++; d.wait = 0.9; this.caption('', ['좋아!', '그렇지!', '좋아, 빠르다!', '바로 그거야!'][d.combo % 4]); if (d.combo % 2 === 0) this.speak(['좋아', '그렇지'][d.combo % 2 === 0 ? 0 : 1], 'coach'); }
+      return true;
     }
     onLimbs(limbs, t, events) {
       const rh = this.recHook || (this.recHook = { left: -1e9, right: -1e9 });
@@ -660,7 +679,9 @@
         fade(Math.max(0, 1 - t / 0.8));
         // 코치: 숨쉬듯 흔들고 나를 본다
         const c = this.coach.g;
+        this.coachJolt = (this.coachJolt || 0) * Math.exp(-dt * 7); // 미트를 맞으면 코치 몸이 살짝 밀린다
         c.position.y = Math.sin(tt * 2.0) * 0.01;
+        c.position.z = -1.1 - 0.05 * this.coachJolt;
         c.rotation.y = Math.sin(tt * 0.6) * 0.05;
         for (const pd of this.pads) {
           pd.v += (-120 * pd.off - 14 * pd.v) * dt; pd.off += pd.v * dt;
@@ -672,7 +693,8 @@
           pd.hk += ((hook ? 1 : 0) - pd.hk) * Math.min(1, dt * 8);
           const sx = pd.k === 'L' ? 1 : -1;
           pd.m.position.set(pd.home.x + sx * 0.08 * pd.hk + Math.sin(tt * 1.7 + (pd.k === 'L' ? 0 : 2)) * 0.015, pd.home.y - 0.02 * pd.hk + Math.sin(tt * 2.1) * 0.012, pd.home.z + 0.1 * pd.hk + pd.off);
-          pd.m.rotation.y = -sx * 0.85 * pd.hk;
+          pd.tw = (pd.tw || 0) * Math.exp(-dt * 9);
+          pd.m.rotation.y = -sx * 0.85 * pd.hk + pd.tw;
         }
         if (g.calT >= 0) { this.caption('', '코치 앞에서 가드 자세로 서세요'); return; }
         const d = this.drill;

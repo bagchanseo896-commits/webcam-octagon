@@ -837,7 +837,7 @@
         if (a > p.out + p.hold + 240) { this.pm[side] = null; continue; }
         if (p.done || a < p.out || (!p.settled && !p.fwd && a < 125)) continue;
         p.done = true; p.out = a; // 지금이 닿는 순간
-        if (locker) continue; // 라커룸 미트는 prefight가 맡는다
+        if (locker) { if (this.pre.padHit && this.pre.padHit(side, p.power, p.kind)) p.hold = 60; else { p.miss = true; p.hold = 0; } continue; } // 라커룸: 글러브가 닿는 순간 미트가 터진다
         if (this.koT >= 0) { p.miss = true; p.hold = 0; continue; } // 쓰러진 상대에게는 주먹이 들어가지 않는다 (KO가 다시 시작되거나 '안 닿음'이 뜨지 않게)
         const tg = this.punchTarget(p);
         const sx = side === 'left' ? -1 : 1;
