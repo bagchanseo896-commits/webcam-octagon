@@ -1697,7 +1697,10 @@
       this.oppUpper.scale.set(1 + 0.006 * br, 1 + 0.004 * br, 1 + 0.022 * br);
       const fo = rig.fold || (rig.fold = { x: 0, v: 0 });
       fo.v += (-38 * fo.x - 7.5 * fo.v) * adt; fo.x += fo.v * adt;
-      this.oppUpper.rotation.set(-rig.body.y * 0.45 - 0.006 * br + fo.x * 0.55, 0, -rig.body.x * 0.35);
+      // 공격할 때 어깨가 돈다: 예비 동작에서 치는 쪽 어깨를 뒤로 뺐다가(이게 보이면 막거나 피할 때), 칠 때 앞으로 던진다
+      const tw = this.ai ? (this.ai.arm === 'L' ? 1 : -1) * this.ai.w * (0.3 - 0.75 * this.ai.k) * (this.ai.kind === 'jab' ? 0.5 : 1) : 0;
+      this.twS = (this.twS || 0) + (tw - (this.twS || 0)) * Math.min(1, adt * 25);
+      this.oppUpper.rotation.set(-rig.body.y * 0.45 - 0.006 * br + fo.x * 0.55, this.twS, -rig.body.x * 0.35);
       // 눈은 내 얼굴(카메라)을 따라온다
       if (this.oppEyes) {
         const cl = this.camLocal;
