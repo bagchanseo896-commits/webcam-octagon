@@ -806,6 +806,12 @@
       if (mv.throws.length >= 4) { mv.throws = []; this.foot.back = Math.max(this.foot.back, 0.2 + Math.random() * 0.15); } // 연타를 맞으면 상대가 물러난다
       this.pm[side] = { t0: t, side, key: side === 'left' ? 'leftHand' : 'rightHand', kind: kind || 'straight', height, power, out: kind && kind !== 'straight' ? 125 : 95, hold: 0, settled: !!kind, done: false };
       this.swingSound && this.swingSound(side, power);
+      // 중급·상급 상대는 가끔 머리를 빼서 스트레이트를 흘린다 (훅·어퍼컷·바디는 못 피한다). 연달아 피하지는 않는다
+      { const L = AI_LEVELS[this.ai.level], p = this.pm[side], fighting = this.koT < 0 && !(this.pre && this.pre.active);
+        if (L && fighting && L.combo > 0 && height !== 'body' && (!kind || kind === 'straight') && this.ai.st === 'idle' && !((this.dazeT || 0) > 0) && (this.hurt || 0) < 0.3 && t - (this.slipT || -1e9) > 2500 && Math.random() < L.combo * 0.45) {
+          p.slipped = true; this.slipT = t; const sg = side === 'left' ? 1 : -1;
+          this.rig.body.vx += sg * 7; this.rig.head.vx = (this.rig.head.vx || 0) + sg * 6;
+        } }
       return true;
     }
     // 섞은 이동: 연타 압박으로 들어가고, 고개를 옆으로 기울이고 있으면 옆으로 돌고, 앞뒤로 한 걸음 옮기면 게임에서도 한 걸음 간다.
@@ -1042,6 +1048,8 @@
         if (this.koT >= 0) { p.miss = true; p.hold = 0; continue; } // 쓰러진 상대에게는 주먹이 들어가지 않는다 (KO가 다시 시작되거나 '안 닿음'이 뜨지 않게)
         const tg = this.punchTarget(p);
         const sx = side === 'left' ? -1 : 1;
+        if (p.slipped && p.height !== 'body' && p.kind === 'straight') { // 상대가 머리를 빼서 피했다: 바로 받아칠 틈을 노린다
+          p.miss = true; p.hold = 40; if (this.ui.slipped) this.ui.slipped(); this.ai.next = Math.min(this.ai.next, 0.3); this.ai.comboNext = Math.random() < 0.5 ? 'cross' : 'hook'; continue; }
         // 사거리: 팔이 닿는 거리 밖이면 헛친다 (글러브가 상대 앞에서 멈추는 게 보인다)
         const cp = this.camera.position, far = Math.hypot(tg.x - cp.x, tg.y + EYE - cp.y, tg.z - cp.z);
         const type = p.kind === 'hook' ? (p.height === 'body' ? 'body_hook' : 'hook') : p.kind === 'upper' ? 'uppercut'
