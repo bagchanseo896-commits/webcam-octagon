@@ -811,9 +811,10 @@
         if ((this.dazeT || 0) <= 0) ai.next -= dt * (1 + 0.5 * (this.hurt ? 0 : 0));
         if (ai.next <= 0) {
           const r = Math.random();
-          ai.kind = out ? (r < 0.6 ? 'jab' : 'cross') : r < 0.38 ? 'jab' : r < 0.62 ? 'cross' : r < 0.82 ? 'hook' : 'body';
-          ai.arm = ai.kind === 'jab' ? 'L' : ai.kind === 'cross' ? 'R' : Math.random() < 0.5 ? 'L' : 'R';
-          ai.st = 'wind'; ai.t = 0; ai.dur = L.wind * (ai.kind === 'jab' ? 0.8 : 1) + (out ? 0.15 : 0);
+          const cb = ai.comboNext; ai.comboNext = null;
+          ai.kind = cb && !(out && (cb === 'hook' || cb === 'body')) ? cb : out ? (r < 0.6 ? 'jab' : 'cross') : r < 0.38 ? 'jab' : r < 0.62 ? 'cross' : r < 0.82 ? 'hook' : 'body';
+          ai.arm = ai.kind === 'jab' ? 'L' : ai.kind === 'cross' ? 'R' : cb ? (ai.arm === 'L' ? 'R' : 'L') : Math.random() < 0.5 ? 'L' : 'R';
+          ai.st = 'wind'; ai.t = 0; ai.res = null; ai.dur = (L.wind * (ai.kind === 'jab' ? 0.8 : 1) + (out ? 0.15 : 0)) * (cb ? 0.62 : 1); // 이어 치는 주먹은 예비 동작이 짧다 (원투, 원투 훅)
           if (this.oppGuard) this.oppGuard.until = 0;
         }
       } else if (ai.st === 'wind') { // 예비 동작: 주먹을 당기고 어깨를 튼다 (이걸 보고 막거나 피한다)
@@ -824,7 +825,7 @@
         if (ai.t >= 0.11) { ai.st = 'recover'; ai.t = 0; this.aiResolve(L); }
       } else { // 주먹을 거두는 동안은 비어 있다: 이때 치면 카운터
         ai.k = Math.max(0, 1 - ai.t / 0.3); ease(ai.t > 0.25 ? 0 : 1, 9); ai.lunge *= Math.exp(-dt * 6);
-        if (ai.t >= 0.5) { ai.st = 'idle'; ai.next = Math.random() < L.combo ? 0.15 : L.gap[0] + Math.random() * (L.gap[1] - L.gap[0]); }
+        if (ai.t >= 0.5) { ai.st = 'idle'; const more = (ai.chain || 0) < 2 && Math.random() < L.combo; ai.chain = more ? (ai.chain || 0) + 1 : 0; ai.comboNext = more ? { jab: 'cross', cross: 'hook', hook: 'body', body: 'hook' }[ai.kind] : null; ai.next = more ? 0.05 : L.gap[0] + Math.random() * (L.gap[1] - L.gap[0]); }
       }
     }
     // 상대 주먹이 다 뻗은 순간: 내가 막았는지·피했는지·맞았는지
@@ -836,6 +837,7 @@
       const guard = !punching && ((this.gst && this.gst.guard) || st.guard);
       const dodge = head && (st.duck || st.slip || Math.abs(this.mv.vx) > 0.45);
       const base = { jab: 6, cross: 10, hook: 12, body: 8 }[ai.kind] * L.dmg;
+      ai.res = dodge ? 'dodge' : guard && head ? 'block' : 'hit';
       if (dodge) { if (this.ui.playerHit) this.ui.playerHit('dodge'); this.stats.dodged = (this.stats.dodged || 0) + 1; return; }
       if (guard && head) { this.playerHit(1, ai.kind, true); return; }
       this.playerHit(Math.round(base * (guard ? 0.5 : 1)), ai.kind, false);
@@ -1568,6 +1570,33 @@
             arm.rotation.set(arm.rotation.x + (P[0] - arm.rotation.x) * w, arm.rotation.y + (sg * P[1] - arm.rotation.y) * w, arm.rotation.z * (1 - w));
             fore.rotation.set(fore.rotation.x + (P[2] - fore.rotation.x) * w, 0, fore.rotation.z * (1 - w));
           } }
+        // 날아오는 주먹: 상대 어깨에서 내 얼굴(바디는 배) 앞까지 글러브와 팔뚝이 뻗어 온다. 뼈대 자세만으로는 화면 밖으로 사라져 맞는 순간이 안 보였다
+        { const ai = this.ai, T = this.T;
+          if (!this.inc) {
+            const gm = new T.MeshPhysicalMaterial({ color: 0x1b46c4, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.28 });
+            const am = new T.MeshStandardMaterial({ color: 0xb98a6c, roughness: 0.7 });
+            const g = new T.Mesh(new T.SphereGeometry(1, 20, 14), gm); g.scale.set(0.084, 0.08, 0.09);
+            const a = new T.Mesh(new T.CylinderGeometry(0.036, 0.046, 1, 14), am);
+            g.visible = a.visible = false; this.world.add(g, a);
+            this.inc = { g, a, s: new T.Vector3(), p: new T.Vector3(), up: new T.Vector3(0, 1, 0), d: new T.Vector3() };
+          }
+          const I = this.inc, on = ai.k > 0.04 && (ai.st === 'strike' || ai.st === 'recover') && this.koT < 0;
+          I.g.visible = I.a.visible = on;
+          if (on) {
+            const sg = ai.arm === 'L' ? 1 : -1, cl = this.camLocal, kk = ai.k * ai.k * (3 - 2 * ai.k);
+            const fy = opp.rotation.y, cs = Math.cos(fy), sn = Math.sin(fy);
+            I.s.set(opp.position.x + sg * 0.2 * cs + 0.1 * sn, EYE - 0.2 + (rig.body ? 0 : 0), opp.position.z - sg * 0.2 * sn + 0.1 * cs);
+            const body = ai.kind === 'body', hook = ai.kind === 'hook';
+            const miss = ai.res === 'dodge' ? 0.3 * sg : 0, stop = ai.res === 'block' ? -0.1 : 0;
+            const tx = cl.x + (hook ? -sg * 0.03 : sg * 0.035) + miss, ty = cl.y + (body ? -0.42 : -0.03), tz = cl.z - (body ? 0.3 : 0.24) + stop;
+            const arc = Math.sin(Math.PI * Math.min(1, kk)) * (hook ? 0.34 : 0);
+            I.p.set(I.s.x + (tx - I.s.x) * kk + sg * arc, I.s.y + (ty - I.s.y) * kk + (body ? -0.12 * Math.sin(Math.PI * kk) : 0), I.s.z + (tz - I.s.z) * kk);
+            I.g.position.copy(I.p); I.g.lookAt(this.world.localToWorld(I.d.set(2 * I.p.x - I.s.x, 2 * I.p.y - I.s.y, 2 * I.p.z - I.s.z)));
+            I.d.subVectors(I.p, I.s); const len = Math.max(0.05, I.d.length() - 0.06);
+            I.a.position.copy(I.s).addScaledVector(I.d, 0.5 * len / (len + 0.06)); I.a.scale.set(1, len, 1);
+            I.a.quaternion.setFromUnitVectors(I.up, I.d.normalize());
+          }
+        }
       }
       // 숨쉬기: 가슴이 부풀었다 꺼지고 어깨가 살짝 오르내린다 (맞은 직후에는 숨이 가빠진다)
       this.breath = (this.breath || 0) + adt * (1.5 + 2.2 * (this.hurt || 0) + Math.min(2.5, (Math.abs(rig.body.vx) + Math.abs(rig.body.vy)) * 2));

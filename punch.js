@@ -85,7 +85,7 @@
           u.vz = u.vz * (1 - al) + vz * al;
           u.vopen = u.vopen * (1 - al) + vo * al;
           u.history.push({ t, x: sx, y: sy, wy: m.y - h.y, wz: m.z - h.z });
-          while (u.history.length > 4) u.history.shift();
+          while (u.history.length > 4 && (u.history.length > 14 || t - u.history[1].t > (w.histMs || 135) + 10)) u.history.shift(); // 60fps 추적에서도 약 135ms를 돌아볼 수 있게
           u.vr = u.vr * (1 - al) + ((b - u.reach) / r) * 1000 * al;
           if (u.base === null) u.base = b;
           if (!u.pending && u.armed) u.base += (Math.min(b, u.base + 0.05) - u.base) * (1 - Math.exp(-r / 700));
