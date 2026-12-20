@@ -926,7 +926,7 @@
       st.best = Math.max(st.best, h.damage);
       const part = h.zone === 'head' ? 'head' : 'body';
       const rig = this.rig[part];
-      let k = Math.min(1, h.damage / 20);
+      let k = h.damage <= 3 ? h.damage / 20 : Math.min(1, 0.25 + h.damage / 24); // 제대로 맞은 주먹은 약해도 고개가 눈에 띄게 돌아가야 맞힌 느낌이 난다
       // 타격마다 따로 본다: 스친 정도의 약한 타격은 소리만 나고 상대가 흔들리지 않는다.
       // 제대로 들어간 강한 타격은 상대를 휘청이게 한다 (물러나고, 고개가 흔들리고, 발이 느려진다)
       const light = h.damage <= 3;
