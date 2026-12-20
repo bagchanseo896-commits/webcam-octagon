@@ -274,7 +274,11 @@
       }
     }
   }
+  let lastCamCall = 0, lastLostLog = -1e9;
   function camStep(now) {
+    // 화면이 멈칫한 순간(0.25초 넘게 한 번도 못 그린 때)을 기록에 남긴다: 추적을 놓친 것인지 컴퓨터가 버벅인 것인지 가려 보려고
+    if (lastCamCall && now - lastCamCall > 250) { try { recLog('stall', Math.round(now - lastCamCall)); } catch (e) { /* 기록은 없어도 된다 */ } }
+    lastCamCall = now;
     if (video.currentTime === lastVideoTime) return;
     lastVideoTime = video.currentTime;
     const res = tracker.detect(video, now);
@@ -286,7 +290,7 @@
     if (res) drawSkeleton(pctx, pip.width, pip.height, res);
     pctx.restore();
     if (res) game.onPose(res.lm, res.world, now, res.hands);
-    else ui.states({ tracking: false });
+    else { ui.states({ tracking: false }); if (now - lastLostLog > 500) { try { recLog('lost', ''); } catch (e) { /* 기록은 없어도 된다 */ } } lastLostLog = now; }
     if (res) { try { record(res, now); } catch (e) { console.warn('기록 실패', e); } } // 기록이 실패해도 게임은 계속된다
     countFps(now);
   }
