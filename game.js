@@ -66,8 +66,8 @@
       };
       // 이동 방식: 'mix' = 주먹 연타로 압박 전진 + 고개 기울여 돌기 + 확실히 걸으면 천천히 이동 (Boxing Bob 참고), 'step' = 예전 실제 걸음 확대
       this.moveMode = 'mix';
-      this.mv = { X: 0, vx: 0, vz: 0, x: 0, z: 0, holdX: 0, holdZ: 0, sx: 0, sz: 0, close: 0, base: 0.76, throws: [] };
-      this.combat.oppDist = 0.76;
+      this.mv = { X: 0, vx: 0, vz: 0, x: 0, z: 0, holdX: 0, holdZ: 0, sx: 0, sz: 0, close: 0, base: 0.86, throws: [] };
+      this.combat.oppDist = 0.86;
       this.mapper.stepGain = 1;
       this.targets = null; // 최신 몸 위치 (추적 프레임마다 갱신)
       this.stats = { hits: 0, damage: 0, ko: 0, best: 0 };
@@ -710,6 +710,14 @@
         const pole = this.tmpB.subVectors(E, S); pole.addScaledVector(dv, -pole.dot(dv));
         if (pole.lengthSq() < 1e-6) pole.set(sx, -1, 0).addScaledVector(dv, -dv.y);
         pole.normalize();
+        // 팔꿈치가 눈높이 가까이 올라오면 위팔이 화면을 크게 가린다: 그럴수록 팔꿈치를 아래로 돌려 화면 밖에 둔다 (팔 길이는 그대로)
+        { const C = this.tmpC.copy(E); cam.worldToLocal(C);
+          const w = Math.max(0, Math.min(1, (C.y + 0.22) / 0.14));
+          if (w > 0) {
+            const dn = (this.tmpDn || (this.tmpDn = new T.Vector3())).set(sx * 0.35, -1, 0.15).transformDirection(cam.matrixWorld);
+            dn.addScaledVector(dv, -dn.dot(dv));
+            if (dn.lengthSq() > 1e-4) { dn.normalize(); pole.lerp(dn, w * w * (3 - 2 * w)).normalize(); }
+          } }
         const ax = (m.L1 * m.L1 - m.L2 * m.L2 + dist * dist) / (2 * dist), hh = Math.sqrt(Math.max(0, m.L1 * m.L1 - ax * ax));
         E.copy(S).addScaledVector(dv, ax).addScaledVector(pole, hh);
       }
@@ -750,7 +758,7 @@
       mv.X *= Math.exp(-dt / 0.9);
       let vz = 0, vx = 0; // vz > 0 = 앞으로
       const fb = Math.max(0, this.foot ? this.foot.z : 0); // 상대가 맞고 물러난 만큼은 따라 들어갈 수 있다
-      if (mv.X > 0.8 && this.combat.oppDist + fb > 0.72) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
+      if (mv.X > 0.8 && this.combat.oppDist + fb > 0.8) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
       // 걸음: 0.6초 안에 15cm 넘게 앞뒤로 옮기면 한 걸음(35cm)을 간다. 천천히 쏠리는 값(몸을 틀 때 생기는 거리 오차)은 무시한다
       const rz = o ? o.head.z : 0, now = this.tNow || 0;
       mv.zh = (mv.zh || []).filter((h) => now - h.t <= 600); mv.zh.push({ t: now, z: rz });
@@ -771,9 +779,9 @@
       // 상대는 스스로 싸우는 거리를 지킨다: 내가 물러나거나 다가가도 0.5초쯤 뒤부터 다시 제 거리로 들어오거나 빠진다
       mv.still = Math.abs(vz) < 0.05 ? (mv.still || 0) + dt : 0;
       if (mv.still > 0.5) d += (mv.base - d) * (1 - Math.exp(-dt / 0.7));
-      mv.close = d + fb < 0.71 ? mv.close + dt : 0;
+      mv.close = d + fb < 0.77 ? mv.close + dt : 0;
       if (mv.close > 1.4) { mv.close = 0; this.foot.back = Math.max(this.foot.back, 0.3); } // 너무 붙으면 떨어진다
-      this.combat.oppDist = cl(d, 0.68 - fb * 0.8, 1.3);
+      this.combat.oppDist = cl(d, 0.74 - fb * 0.8, 1.3);
       mv.z = cl(mv.z + mv.vz * dt, -2, 2);
       mv.x = cl(mv.x + mv.vx * dt, -2.2, 2.2);
     }
@@ -1054,7 +1062,9 @@
       const mixMove = this.moveMode !== 'step';
       const hx = o ? o.head.x : 0, hy = o ? o.head.y : 0;
       // 섞은 이동에서는 몸을 숙이거나 젖힌 만큼만 시점이 움직이고, 실제 위치 이동은 moveTick이 맡는다
-      const hz = o ? (mixMove ? Math.max(-0.1, Math.min(0.25, o.head.z)) : o.head.z) : 0;
+      // 서 있는 자리가 바뀌면 그 자리가 새 기준이 된다: 머리 앞뒤 값은 2.5초 평균에서 벗어난 만큼만 쓴다 (뒤로 물러선 채로 있어도 계속 멀리 있지 않게)
+      if (o && mixMove) this.hz0 = this.hz0 === undefined ? o.head.z : this.hz0 + (o.head.z - this.hz0) * (1 - Math.exp(-dt / 2.5));
+      const hz = o ? (mixMove ? Math.max(-0.1, Math.min(0.25, o.head.z - (this.hz0 || 0))) : o.head.z) : 0;
       const camFollow = 1 - Math.exp(-dt * 12); // 시점은 손보다 차분하게 따라간다
       cam.position.x += (hx - cam.position.x) * camFollow;
       cam.position.y += (EYE + hy - cam.position.y) * camFollow;
