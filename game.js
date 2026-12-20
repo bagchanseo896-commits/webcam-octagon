@@ -780,6 +780,75 @@
       else { m.root.lerp(S, follow); m.mid.lerp(E, follow); m.pos.lerp(H, follow); }
     }
 
+    // ---------- 상대 선수 모델 (fighter.glb, 표준 뼈대) ----------
+    // 기존 상대 뼈대(골반·척추·머리·팔)는 그대로 움직이고(가드·공격·맞는 반응·KO가 다 여기에 짜여 있다), 그 회전을 새 모델 뼈대에 옮겨 그린다.
+    // 쉬는 자세가 다르니(새 모델은 T자) 팔은 처음에 기존 가드 자세 방향으로 맞춰 둔 뒤 기존 뼈대가 돈 만큼 같이 돌린다
+    setOppModel(gltf) {
+      const T = this.T, D = root.FIGHTER_DATA, opp = this.opp;
+      const model = gltf.scene; let sk = null;
+      model.traverse((o) => { if (o.isSkinnedMesh) { sk = o; o.frustumCulled = false; o.castShadow = o.receiveShadow = true; } });
+      if (!sk) return false;
+      const box = new T.Box3().setFromObject(model), h = box.max.y - box.min.y;
+      model.scale.setScalar(1.86 / h);
+      model.rotation.y = this.oppGlbYaw !== undefined ? this.oppGlbYaw : -Math.PI / 2; // 모델은 +X를 보고 있다: 나(+Z)를 보게 돌린다
+      opp.add(model); opp.updateMatrixWorld(true);
+      const nb = (n) => sk.skeleton.bones.find((b) => b.name.replace(/^mixamorig:?/, '') === n); // 불러오면서 ':'가 빠진다
+      // 기존 몸의 글러브 중심 (쉬는 자세에서 손이 있는 곳) = 팔뚝 방향을 정하는 데 쓴다
+      const gc = { L: new T.Vector3(), R: new T.Vector3() }, gn = { L: 0, R: 0 };
+      for (const part of D.parts) { const g = this.partGeometry(part); const P = g.attributes.position; for (const gr of part.groups) { if (gr.mat !== 2) continue; const ix = g.index; for (let i = gr.start; i < gr.start + gr.count; i++) { const v = ix ? ix.getX(i) : i, x = P.getX(v), k = x > 0 ? 'L' : 'R'; gc[k].x += x; gc[k].y += P.getY(v); gc[k].z += P.getZ(v); gn[k]++; } } }
+      for (const k of ['L', 'R']) if (gn[k]) gc[k].multiplyScalar(1 / gn[k]);
+      const ob = this.oppBones, W = (o) => o.getWorldPosition(new T.Vector3()), Q = (o) => o.getWorldQuaternion(new T.Quaternion());
+      const oppQ = Q(opp), toWorldDir = (v) => v.clone().applyQuaternion(oppQ);
+      const pairs = [];
+      const add = (oldB, newB, oldDir, newChild) => {
+        const nrq = Q(newB);
+        let align = new T.Quaternion();
+        if (oldDir && newChild) { const nd = W(newChild).sub(W(newB)).normalize(); align.setFromUnitVectors(nd, oldDir.clone().normalize()); }
+        const base = align.multiply(nrq);
+        pairs.push({ o: oldB, n: newB, orq: Q(oldB), base });
+        // 바로 그 자세로 돌려 둔다: 아래 마디(팔뚝)의 쉬는 방향을 이 자세 기준으로 재야 한다
+        newB.quaternion.copy(Q(newB.parent).invert().multiply(base)); newB.updateMatrixWorld(true);
+      };
+      const armDir = (k) => { const a = W(ob['arm' + k]), f = W(ob['fore' + k]); return f.sub(a); };
+      const foreDir = (k) => { const f = W(ob['fore' + k]); return opp.localToWorld(gc[k].clone()).sub(f); };
+      add(this.oppUpper, nb('Spine1'));
+      add(this.oppHead, nb('Head'));
+      for (const k of ['L', 'R']) {
+        const side = k === 'L' ? 'Left' : 'Right';
+        add(ob['arm' + k], nb(side + 'Arm'), armDir(k), nb(side + 'ForeArm'));
+        add(ob['fore' + k], nb(side + 'ForeArm'), foreDir(k), nb(side + 'Hand'));
+      }
+      // 다리: 살짝 벌리고 무릎을 굽힌 싸움 자세 (발은 오소독스로 왼발이 앞)
+      this.oppLegs = { lu: nb('LeftUpLeg'), ll: nb('LeftLeg'), ru: nb('RightUpLeg'), rl: nb('RightLeg'), lu0: nb('LeftUpLeg').quaternion.clone(), ll0: nb('LeftLeg').quaternion.clone(), ru0: nb('RightUpLeg').quaternion.clone(), rl0: nb('RightLeg').quaternion.clone() };
+      // 기존 몸은 숨긴다 (뼈대는 계속 움직인다)
+      const mine = new Set(); model.traverse((o) => mine.add(o));
+      opp.traverse((c) => { if (!mine.has(c) && (c.isSkinnedMesh || c.isMesh)) { c.visible = false; (this.oppOld || (this.oppOld = [])).push(c); } });
+      if (this.oppEyes) for (const e of this.oppEyes) e.visible = false;
+      this.oppGlb = { model, sk, pairs };
+      return true;
+    }
+    oppGlbTick() {
+      const G = this.oppGlb; if (!G || !G.model.visible) return;
+      const T = this.T;
+      this.opp.updateMatrixWorld(true);
+      const q = this.tmpQ1 || (this.tmpQ1 = new T.Quaternion()), d = this.tmpQ2 || (this.tmpQ2 = new T.Quaternion()), pq = this.tmpQ3 || (this.tmpQ3 = new T.Quaternion());
+      for (const p of G.pairs) {
+        p.o.getWorldQuaternion(q);
+        d.copy(q).multiply(pq.copy(p.orq).invert()); // 기존 뼈대가 쉬는 자세에서 돈 만큼 (세상 기준)
+        q.copy(d).multiply(p.base); // 새 뼈대가 가져야 할 세상 기준 회전
+        p.n.parent.getWorldQuaternion(pq);
+        p.n.quaternion.copy(pq.invert().multiply(q));
+        p.n.updateMatrixWorld(true);
+      }
+      const L = this.oppLegs; if (L) {
+        const k = 0.22 + 0.04 * Math.sin((this.breath || 0));
+        const e = this.tmpE2 || (this.tmpE2 = new T.Euler());
+        L.lu.quaternion.copy(L.lu0).multiply(q.setFromEuler(e.set(-0.25 - k, 0, 0.06)));
+        L.ll.quaternion.copy(L.ll0).multiply(q.setFromEuler(e.set(0.45 + k, 0, 0)));
+        L.ru.quaternion.copy(L.ru0).multiply(q.setFromEuler(e.set(0.18 - k * 0.5, 0, -0.06)));
+        L.rl.quaternion.copy(L.rl0).multiply(q.setFromEuler(e.set(0.4 + k, 0, 0)));
+      }
+    }
     // ---------- 1인칭 팔 모델 (P가 만든 arms.glb: 팔뚝 + 글러브 두 개) ----------
     // 모델은 팔꿈치가 위(y=1), 주먹이 아래(y=0)인 팔 두 개가 z 방향으로 떨어져 있다. 뼈대는 쓰지 않고 팔마다 한 덩어리로 잘라
     // 팔꿈치를 원점, 손목 띠를 +Y로 맞춰 둔다. 그리면서 팔꿈치(m.mid) -> 손목(m.pos)에 맞춰 돌리고 늘인다
@@ -1811,6 +1880,7 @@
       this.arena.update(tt, this.opp ? this.opp.position : null);
       if (this.noDraw) return;
       this.armGlbTick();
+      if (this.oppGlb) this.oppGlbTick();
       if (this.composer && this.high) this.composer.render();
       else this.renderer.render(this.scene, cam);
     }
