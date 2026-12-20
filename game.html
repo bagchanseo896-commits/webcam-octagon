@@ -20,6 +20,8 @@
   #mebar > div { height:100%; width:100%; background:linear-gradient(90deg,#3dd68c,#9be15d); transition:width .15s; }
   #mebar.low > div { background:linear-gradient(90deg,#ff3d3d,#ff7a3d); }
   #hurt { position:fixed; inset:0; z-index:5; pointer-events:none; opacity:0; background:radial-gradient(ellipse at center, rgba(160,0,0,0) 35%, rgba(190,0,0,.75) 100%); transition:opacity .45s ease-out; }
+  #daze { position:fixed; inset:0; z-index:5; pointer-events:none; opacity:0; background:radial-gradient(ellipse at center, rgba(0,0,0,0) 22%, rgba(0,0,0,.82) 68%, #000 100%); }
+  #black { position:fixed; inset:0; z-index:5; pointer-events:none; opacity:0; background:#000; }
   #hurt.white { background:radial-gradient(ellipse at center, rgba(255,255,255,.55) 0%, rgba(200,0,0,.7) 100%); }
   #pko { position:fixed; inset:0; z-index:7; pointer-events:none; display:none; align-items:center; justify-content:center; flex-direction:column; background:rgba(0,0,0,.45); color:#fff; font-weight:900; font-size:8vw; letter-spacing:.05em; }
   #pko small { font-size:1.6vw; font-weight:600; color:#cfd6e4; margin-top:1vh; letter-spacing:0; }
@@ -91,6 +93,7 @@
 
 <div id="top" class="hud"><div class="name">상대 · 블루 코너</div><div id="bar"><div></div></div></div>
 <div id="hurt"></div>
+<div id="daze"></div><div id="black"></div>
 <div id="me" class="hud"><div class="name"><span>나 · 레드 코너</span><span id="meLv">AI 초급</span></div><div id="mebar"><div></div></div></div>
 <div id="pko">DOWN<small>코치: 일어나! 가드 올리고 다시 간다</small></div>
 <div id="round" class="hud"></div>
@@ -238,8 +241,12 @@
       $('meLv').textContent = { off: '연습 (공격 없음)', easy: 'AI 초급', mid: 'AI 중급', hard: 'AI 상급' }[lv] || '';
       $('me').style.display = lv === 'off' ? 'none' : '';
     },
-    playerHealth: (p) => { $('mebar').firstElementChild.style.width = Math.round(Math.max(0, p) * 100) + '%'; $('mebar').classList.toggle('low', p < 0.35); },
-    playerKO: (on) => { $('pko').style.display = on ? 'flex' : 'none'; },
+    dazeHit: (k) => {
+      const d = ui.dz; d.black = Math.max(d.black, Math.min(1, 0.25 + k * 0.75)); d.blur = Math.max(d.blur, Math.min(14, 2 + k * 10)); d.dbl = Math.max(d.dbl, k);
+      if (k > 0.6) { try { const ac = game.initAudio(); if (ac) { const o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime; o.frequency.value = 3400; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.05 * k, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.8); o.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + 1.9); } } catch (e) { /* 소리는 없어도 된다 */ } } // 귀울림
+    },
+    playerHealth: (p) => { ui.dz.hp = Math.max(0, p); $('mebar').firstElementChild.style.width = Math.round(Math.max(0, p) * 100) + '%'; $('mebar').classList.toggle('low', p < 0.35); },
+    playerKO: (on) => { ui.dz.ko = on; if (!on && ui.dz.wasKo) { ui.dz.blur = 16; ui.dz.dbl = 1; } ui.dz.wasKo = on; $('pko').style.display = on ? 'flex' : 'none'; },
     playerHit: (how, k, kind) => {
       const names = { jab: '잽', cross: '스트레이트', hook: '훅', body: '바디', kick: '미들킥' };
       const el = document.createElement('div');
@@ -253,8 +260,10 @@
       h.classList.toggle('white', how === 'hit' && k > 0.6);
       h.style.transition = 'none'; h.style.opacity = how === 'block' ? 0.25 : Math.min(1, 0.45 + (k || 0) * 0.6);
       requestAnimationFrame(() => requestAnimationFrame(() => { h.style.transition = ''; h.style.opacity = 0; }));
-      // 세게 맞으면 눈앞이 잠깐 흐려진다
-      if (how === 'hit' && k > 0.8) { const v = $('view'); v.style.transition = 'none'; v.style.filter = 'blur(5px) brightness(1.25)'; clearTimeout(ui._blurT); ui._blurT = setTimeout(() => { v.style.transition = 'filter .5s ease-out'; v.style.filter = 'none'; }, 140); }
+      // 맞으면 순간 눈앞이 꺼졌다가 흐리게 돌아온다. 셀수록 길고 진하다
+      // 세게 맞은 머리 타격(스트레이트·훅 급)에서만 나온다. 잽이나 막은 타격, 몸통은 화면이 흔들리고 붉어지는 정도만. 체력이 바닥이면 약한 타격에도 나온다
+      { const w = Math.min(1, ((k || 0) - 0.45) / 0.55), headShot = kind !== 'body' && kind !== 'kick', th = ui.dz.hp < 0.3 ? 0.45 : 0.72;
+        if (how === 'hit' && headShot && w >= th) ui.dazeHit(Math.min(1, 0.5 + (w - th) * 1.6 + (ui.dz.hp < 0.3 ? 0.2 : 0))); }
       try { recLog('took', how + ':' + kind); } catch (e) { /* 기록은 없어도 된다 */ }
     },
     slipped: () => {
@@ -312,6 +321,27 @@
   };
 
   const game = new FightGame(THREE, $('view'), ui, fx);
+  // 내가 맞았을 때의 시야: 순간 암전, 흐려짐, 겹쳐 보임, 체력이 낮으면 좁아지는 시야와 색 빠짐, 다운되면 완전히 꺼졌다가 흐리게 깨어난다
+  ui.dz = { black: 0, blur: 0, dbl: 0, hp: 1, ko: false, wasKo: false, kb: 0, last: '' };
+  { let lt = performance.now();
+    const dzLoop = (now) => {
+      requestAnimationFrame(dzLoop);
+      const d = ui.dz, dt = Math.min(0.1, (now - lt) / 1000); lt = now;
+      if (game.dazeOn === false) { if (d.last) { $('view').style.filter = ''; $('view').style.transform = ''; $('daze').style.opacity = 0; $('black').style.opacity = 0; d.last = ''; } return; }
+      d.black *= Math.exp(-dt / 0.16); d.blur *= Math.exp(-dt / 0.9); d.dbl *= Math.exp(-dt / 1.3);
+      d.kb += ((d.ko ? 1 : 0) - d.kb) * Math.min(1, dt / (d.ko ? 0.5 : 1.6)); // 다운: 0.5초에 꺼지고 천천히 돌아온다
+      const low = Math.max(0, Math.min(1, (0.45 - d.hp) / 0.4)), beat = 0.5 + 0.5 * Math.sin(now / 1000 * 2 * Math.PI * 1.7);
+      const blur = d.blur + low * (1.2 + 1.6 * beat) + d.kb * 12;
+      const sat = 1 - 0.75 * Math.max(low, d.kb), br = 1 - 0.25 * low - 0.5 * d.kb;
+      const sway = d.dbl * 1.2 + low * 0.35 + d.kb * 1.5;
+      const key = [blur.toFixed(1), sat.toFixed(2), br.toFixed(2), sway.toFixed(2), d.black.toFixed(2), d.kb.toFixed(2), low.toFixed(2), Math.round(beat * 4)].join();
+      if (key === d.last) return; d.last = key;
+      $('view').style.filter = blur > 0.25 || sat < 0.98 ? `blur(${blur.toFixed(1)}px) saturate(${sat.toFixed(2)}) brightness(${br.toFixed(2)})` : '';
+      $('view').style.transform = sway > 0.03 ? `translate(${(Math.sin(now / 210) * sway * 0.9).toFixed(2)}vw, ${(Math.cos(now / 330) * sway * 0.6).toFixed(2)}vh) rotate(${(Math.sin(now / 400) * sway * 1.1).toFixed(2)}deg) scale(${(1 + sway * 0.03).toFixed(3)})` : '';
+      $('daze').style.opacity = Math.min(1, low * (0.7 + 0.25 * beat) + d.dbl * 0.5 + d.kb).toFixed(2);
+      $('black').style.opacity = Math.min(1, d.black + d.kb * 0.92).toFixed(2);
+    };
+    requestAnimationFrame(dzLoop); }
   // 상대 선수 모델 (fighter.glb). 주소에 #oldopp 를 붙이면 예전 몸으로 돌아간다
   if (!/oldopp/.test(location.hash)) import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load('fighter.glb', (g) => { try { game.setOppModel(g); } catch (e) { console.warn('선수 모델', e); } }, undefined, (e) => console.warn('선수 모델을 못 불러왔어요', e))).catch((e) => console.warn(e));
   // P가 만든 1인칭 팔 모델 (팔뚝 + 글러브). 못 불러오면 기존 팔을 그대로 쓴다

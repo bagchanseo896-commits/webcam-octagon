@@ -1190,6 +1190,7 @@
     // 3라운드 경기. 라운드가 끝나면 종이 울리고 코너에서 쉰 뒤 다음 라운드. 끝까지 가면 라운드별 10점 만점 채점으로 판정한다.
     // 상대를 쓰러뜨리면 KO 승, 내가 세 번 다운되면 TKO 패
     roundStart() {
+      this.wear = null;
       const len = this.roundLen || 180, n = this.roundCount || 3;
       this.rd = { n: 1, of: n, len, left: len, phase: 'fight', sc: [], dealt: 0, taken: 0, kd: 0, kdR: 0, h0: this.combat.health, p0: this.playerHealth, warn: false };
       if (this.ui.round) this.ui.round(1, n, len, 'fight');
@@ -1223,6 +1224,7 @@
         // 쉬는 동안 둘 다 조금 회복한다
         this.combat.health = Math.min(this.combat.maxHealth, this.combat.health + 0.15 * this.combat.maxHealth); this.ui.health(this.combat.health / this.combat.maxHealth);
         this.playerHealth = Math.min(this.playerMax, this.playerHealth + 0.4 * this.playerMax); if (this.ui.playerHealth) this.ui.playerHealth(this.playerHealth / this.playerMax);
+        if (this.wear) for (const k in this.wear) this.wear[k] *= 0.75;
         if (this.ui.round) this.ui.round(r.n, r.of, r.rest, 'rest');
       } else if (r.phase === 'rest') {
         r.rest -= dt;
@@ -1273,14 +1275,14 @@
       const ease = (to, r) => { ai.w += (to - ai.w) * Math.min(1, dt * r); };
       if (!active) { ai.st = 'idle'; ease(0, 10); ai.lunge *= Math.exp(-dt * 10); ai.next = Math.max(ai.next, 1.5); return; }
       // 맞지 않고 4초가 지나면 조금씩 회복한다
-      if (this.wall() - this.pHitT > 4000 && this.playerHealth < this.playerMax) { this.playerHealth = Math.min(this.playerMax, this.playerHealth + 2.5 * dt); if (this.ui.playerHealth) this.ui.playerHealth(this.playerHealth / this.playerMax); }
+      { const cap = this.playerMax * (1 - 0.45 * Math.min(1, this.wear ? this.wear.ph + this.wear.pb : 0)); if (this.wall() - this.pHitT > 4000 && this.playerHealth < cap) { this.playerHealth = Math.min(cap, this.playerHealth + 2.5 * dt); if (this.ui.playerHealth) this.ui.playerHealth(this.playerHealth / this.playerMax); } }
       if ((this.dazeT || 0) > 0 && ai.st !== 'idle' && ai.st !== 'recover') { ai.st = 'idle'; ai.next = Math.max(ai.next, 0.9); } // 휘청이는 동안은 공격하지 못한다
       ai.t += dt;
       if (this.targets) this.hxAvg = this.hxAvg === undefined ? this.targets.head.x : this.hxAvg + (this.targets.head.x - this.hxAvg) * Math.min(1, dt / 1.2);
       const out = this.fightStyle === 'out';
       if (ai.st === 'idle') {
         ease(0, 8); ai.lunge *= Math.exp(-dt * 8); ai.k = 0;
-        if ((this.dazeT || 0) <= 0) ai.next -= dt * (1 + 0.5 * (this.hurt ? 0 : 0));
+        if ((this.dazeT || 0) <= 0) ai.next -= dt * (1 - 0.4 * Math.min(1, ((this.wear && this.wear.body) || 0) * 2.2)); // 몸통을 많이 맞으면 지쳐서 공격 간격이 길어진다
         if (ai.next <= 0) {
           const r = Math.random();
           const cb = ai.comboNext; ai.comboNext = null;
@@ -1322,6 +1324,10 @@
     // 내가 맞았다 (blocked: 가드 위로 맞음)
     playerHit(dmg, kind, blocked) {
       this.pHitT = this.wall();
+      if (this.wearOn !== false && !blocked) { // 나도 마찬가지: 맞은 게 쌓일수록 같은 주먹이 더 아프고, 쉬어도 다 회복되지 않는다
+        const w = this.wear || (this.wear = { head: 0, body: 0, leg: 0, ph: 0, pb: 0 }), z = kind === 'body' || kind === 'kick' ? 'pb' : 'ph';
+        const base = dmg; dmg = Math.round(dmg * (1 + Math.min(0.6, w[z] * 1.6))); w[z] = Math.min(1, w[z] + base / this.playerMax * 0.45);
+      }
       this.playerHealth = Math.max(0, this.playerHealth - dmg);
       const k = blocked ? 0.25 : Math.min(1, 0.45 + dmg / 20);
       this.shake = Math.max(this.shake, blocked ? 0.012 : 0.03 + 0.03 * k);
@@ -1620,6 +1626,13 @@
     }
     onHit(h) {
       const st = this.stats;
+      // 누적 대미지: 같은 부위를 계속 맞으면 그 부위가 약해져서 같은 주먹도 더 크게 들어간다 (최대 +60%). 라운드 사이에도 다 낫지 않는다
+      if (this.wearOn !== false && h.damage > 3 && this.koT < 0) {
+        const w = this.wear || (this.wear = { head: 0, body: 0, leg: 0, ph: 0, pb: 0 }), z = h.zone === 'head' ? 'head' : h.zone === 'leg' ? 'leg' : 'body';
+        const extra = Math.round(h.damage * Math.min(0.6, w[z] * 1.6));
+        w[z] = Math.min(1, w[z] + h.damage / this.combat.maxHealth * (z === 'head' ? 1 : 1.3));
+        if (extra > 0) { h.damage += extra; this.combat.health = Math.max(0, this.combat.health - extra); if (this.combat.health <= 0) h.ko = true; }
+      }
       st.hits++;
       st.damage += h.damage;
       st.best = Math.max(st.best, h.damage);
