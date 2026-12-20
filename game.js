@@ -758,7 +758,7 @@
       mv.X *= Math.exp(-dt / 0.9);
       let vz = 0, vx = 0; // vz > 0 = 앞으로
       const fb = Math.max(0, this.foot ? this.foot.z : 0); // 상대가 맞고 물러난 만큼은 따라 들어갈 수 있다
-      if (mv.X > 0.8 && this.combat.oppDist + fb > 0.8) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
+      if (mv.X > 0.8 && this.combat.oppDist + fb > 0.84) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
       // 걸음: 0.6초 안에 15cm 넘게 앞뒤로 옮기면 한 걸음(35cm)을 간다. 천천히 쏠리는 값(몸을 틀 때 생기는 거리 오차)은 무시한다
       const rz = o ? o.head.z : 0, now = this.tNow || 0;
       mv.zh = (mv.zh || []).filter((h) => now - h.t <= 600); mv.zh.push({ t: now, z: rz });
@@ -779,9 +779,9 @@
       // 상대는 스스로 싸우는 거리를 지킨다: 내가 물러나거나 다가가도 0.5초쯤 뒤부터 다시 제 거리로 들어오거나 빠진다
       mv.still = Math.abs(vz) < 0.05 ? (mv.still || 0) + dt : 0;
       if (mv.still > 0.5) d += (mv.base - d) * (1 - Math.exp(-dt / 0.7));
-      mv.close = d + fb < 0.77 ? mv.close + dt : 0;
+      mv.close = d + fb < 0.8 ? mv.close + dt : 0;
       if (mv.close > 1.4) { mv.close = 0; this.foot.back = Math.max(this.foot.back, 0.3); } // 너무 붙으면 떨어진다
-      this.combat.oppDist = cl(d, 0.74 - fb * 0.8, 1.3);
+      this.combat.oppDist = cl(d, 0.78 - fb * 0.8, 1.3);
       mv.z = cl(mv.z + mv.vz * dt, -2, 2);
       mv.x = cl(mv.x + mv.vx * dt, -2.2, 2.2);
     }
@@ -839,7 +839,7 @@
       else { const r = Math.min(1, (a - p.out - p.hold) / 240); s = 1 - r * r * (3 - 2 * r); }
       s = Math.max(0, Math.min(1, s));
       const tg = this.punchTarget(p);
-      if (p.blocked) tg.z += 0.13; // 상대 글러브에 걸려 얼굴 앞에서 멈춘다
+      if (p.blocked || (!p.done && !p.miss && this.oppGuard && this.koT < 0 && !(this.pre && this.pre.active) && this.oppGuard.blocks(p))) tg.z += 0.16; // 상대 글러브에 걸려 얼굴 앞에서 멈춘다
       const r = { x: pos.x + (tg.x - pos.x) * s, y: pos.y + (tg.y - pos.y) * s, z: pos.z + (Math.min(tg.z, pos.z) - pos.z) * s };
       const sx = side === 'left' ? -1 : 1, arc = Math.sin(s * Math.PI);
       if (p.kind === 'hook') r.x += sx * 0.2 * arc;
@@ -1363,7 +1363,7 @@
         const og = this.oppGuard, ob = this.oppBones;
         og.tick(adt, this.poseNow(), this.koT < 0 && this.calT < 0);
         const dzg = Math.min(1, (this.dazeT || 0) / 0.6); // 휘청이면 손이 풀려 내려온다
-        const ay = -0.36 * og.h + 0.3 * og.l, fx = -0.22 * og.h - 0.3 * og.l + 0.3 * dzg, fz = 0.5 * og.l, ax = 0.6 * og.l + 0.5 * dzg, az = 0; // 내린 가드: 팔뚝을 명치 앞에 포갠다
+        const ay = -0.5 * og.h + 0.3 * og.l, fx = -0.25 * og.h - 0.3 * og.l + 0.3 * dzg, fz = 0.08 * og.h + 0.5 * og.l, ax = 0.6 * og.l + 0.5 * dzg, az = 0; // 내린 가드: 팔뚝을 명치 앞에 포갠다
         const q = this.poseTest; // 자세 시험용: [ax, ay, az, fx, fy, fz]
         if (q && q.length) { ob.armL.rotation.set(q[0], q[1], q[2]); ob.armR.rotation.set(q[0], -q[1], -q[2]); ob.foreL.rotation.set(q[3], q[4], q[5]); ob.foreR.rotation.set(q[3], -q[4], -q[5]); }
         else { ob.armL.rotation.set(ax, ay, az); ob.armR.rotation.set(ax, -ay, -az); ob.foreL.rotation.set(fx, 0, fz); ob.foreR.rotation.set(fx, 0, -fz); }
