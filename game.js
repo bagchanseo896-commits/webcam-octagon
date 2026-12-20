@@ -892,15 +892,18 @@
       for (const wi of [15, 16]) if (Math.hypot(lm[wi].x - n.x, (lm[wi].y - n.y) / A) < earW * 1.3) ok = false;
       g.tilt = ok ? -Math.atan2((le.y - re.y) / A, le.x - re.x) : null; // + = 내 오른쪽으로 기울임
       // 한 손만 머리 위로 (코보다 22cm 넘게 위)
-      const up = { left: vis(15) > 0.5 && world[15].y < world[0].y - 0.22, right: vis(16) > 0.5 && world[16].y < world[0].y - 0.22 };
+      // 높은 가드나 훅과 헷갈리지 않게: 손목이 머리 위(화면에서도 코보다 머리 하나만큼 위), 팔꿈치가 어깨 위, 손목이 팔꿈치 위여야 한다
+      const upOne = (w, e, sh) => vis(w) > 0.5 && world[w].y < world[0].y - 0.22 && lm[w].y < n.y - earW * A * 0.9 && world[e].y < world[sh].y - 0.02 && world[w].y < world[e].y - 0.12;
+      const low = { left: world[15].y > world[11].y - 0.05, right: world[16].y > world[12].y - 0.05 }; // 반대 손은 어깨 아래에 있어야 한다
+      const up = { left: upOne(15, 13, 11), right: upOne(16, 14, 12) };
       g.up = { left: vis(15) > 0.3 && world[15].y < world[0].y - 0.1, right: vis(16) > 0.3 && world[16].y < world[0].y - 0.1 }; // 손을 드는 중에는 주먹을 내보내지 않는다
       g.guard = vis(15) > 0.4 && vis(16) > 0.4 && lm[15].y < lm[11].y + 0.02 && lm[16].y < lm[12].y + 0.02; // 두 손이 어깨 위로 올라와 있으면 가드
       const can = this.koT < 0 && !(this.pre && this.pre.active);
       for (const sd of ['left', 'right']) {
         const other = sd === 'left' ? 'right' : 'left';
-        g.hold[sd] = up[sd] && !up[other] ? g.hold[sd] + dt : 0;
+        g.hold[sd] = up[sd] && !up[other] && low[other] ? g.hold[sd] + dt : 0;
         if (!up[sd]) g.done[sd] = false;
-        if (can && g.hold[sd] > 0.45 && !g.done[sd]) { g.done[sd] = true; this.setStyle(sd === 'left' ? 'out' : 'press', 'hand'); }
+        if (can && g.hold[sd] > 0.55 && !g.done[sd]) { g.done[sd] = true; this.setStyle(sd === 'left' ? 'out' : 'press', 'hand'); }
       }
     }
     moveTick(dt, o) {
