@@ -1147,7 +1147,8 @@
       const k = blocked ? 0.25 : Math.min(1, 0.45 + dmg / 20);
       this.shake = Math.max(this.shake, blocked ? 0.012 : 0.03 + 0.03 * k);
       if (blocked) this.gKnock = { v: 1, side: this.ai.arm === 'L' ? 'right' : 'left' }; // 상대 왼손은 내 오른쪽 가드에 맞는다
-      this.pKick = { x: (Math.random() - 0.5) * 0.1 * k + (kind === 'hook' ? (this.ai.arm === 'L' ? -1 : 1) * 0.12 * k : 0), y: (kind === 'body' || kind === 'kick' ? -0.05 : 0.07) * k };
+      this.pKick = { x: (Math.random() - 0.5) * 0.1 * k + (kind === 'hook' ? (this.ai.arm === 'L' ? -1 : 1) * 0.12 * k : 0), y: (kind === 'body' || kind === 'kick' ? -0.05 : 0.07) * k, r: blocked ? 0 : (this.ai.arm === 'L' ? -1 : 1) * (0.06 + 0.1 * k) * (kind === 'body' || kind === 'kick' ? 0.4 : 1) }; // 맞으면 화면이 맞은 쪽으로 기운다
+      this.downSide = this.ai.arm === 'L' ? -1 : 1;
       try {
         const ac = this.initAudio();
         if (ac) { const now = ac.currentTime;
@@ -1618,7 +1619,7 @@
       const hz = o ? (mixMove ? Math.max(-0.06, Math.min(0.25, o.head.z - (this.hz0 || 0))) : o.head.z) : 0;
       const camFollow = 1 - Math.exp(-dt * 12); // 시점은 손보다 차분하게 따라간다
       cam.position.x += (hx - cam.position.x) * camFollow;
-      cam.position.y += (EYE + hy - 0.9 * (this.downS || 0) - cam.position.y) * camFollow;
+      cam.position.y += (EYE + hy - (EYE - 0.16) * (this.downS || 0) - cam.position.y) * camFollow; // 쓰러지면 얼굴이 바닥 바로 위까지 내려간다
       // 시점은 눈보다 조금 뒤에 둔다: 얼굴 가까이 올린 글러브가 화면을 다 가리지 않게
       // 주먹을 낼 때 몸이 실려 시점이 살짝 앞으로 나간다
       let lunge = 0;
@@ -1647,11 +1648,11 @@
       const koLook = this.koT >= 0 ? Math.min(1, Math.max(0, (this.koT - 0.25) / 0.7)) * Math.min(1, Math.max(0, (6.3 - this.koT) / 0.8)) : 0;
       this.koLook = (this.koLook || 0) + (koLook - (this.koLook || 0)) * (1 - Math.exp(-dt * 5));
       if (this.gKnock) this.gKnock.v *= Math.exp(-dt * 9);
-      const pk = this.pKick || (this.pKick = { x: 0, y: 0 }); pk.x *= Math.exp(-dt * 7); pk.y *= Math.exp(-dt * 7); // 맞으면 고개가 돌아간다
+      const pk = this.pKick || (this.pKick = { x: 0, y: 0 }); pk.x *= Math.exp(-dt * 7); pk.y *= Math.exp(-dt * 7); pk.r = (pk.r || 0) * Math.exp(-dt * 5); // 맞으면 고개가 돌아간다
       // 내가 쓰러지면 시점이 무너져 바닥에서 올려다보다가, 일어나며 돌아온다
       this.downS = (this.downS || 0) + ((this.pko > 1.3 ? 1 : 0) - (this.downS || 0)) * (1 - Math.exp(-dt * (this.pko > 1.3 ? 5 : 2.4)));
       const dn = this.downS;
-      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) - 0.42 * this.koLook + pk.y + 0.55 * dn + (Math.random() - 0.5) * this.shake, rot.yaw + pk.x + (Math.random() - 0.5) * this.shake, rot.roll + pk.x * 0.6 + 0.4 * dn);
+      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) - 0.42 * this.koLook + pk.y + 0.12 * dn + (Math.random() - 0.5) * this.shake, rot.yaw + pk.x + (Math.random() - 0.5) * this.shake, rot.roll + pk.x * 0.6 + (pk.r || 0) + 1.32 * dn * (this.downSide || 1)); // 실제 1인칭 KO 영상처럼: 옆으로 누워 화면이 90도 가까이 돌아가고 상대의 발이 보인다
       this.fovKick = (this.fovKick || 0) * Math.exp(-dt * 9);
       cam.getWorldDirection(this.nearClip.normal);
       this.nearClip.constant = -(this.nearClip.normal.dot(cam.position) + (this.armMode !== 'old' ? -5 : NC)); // 방향으로 그리는 팔은 자르지 않는다 (어깨가 화면 밖 아래에 있다)

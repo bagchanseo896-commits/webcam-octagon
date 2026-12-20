@@ -398,6 +398,27 @@
 
     // ---------- 소리 ----------
     speak(text, who) {
+      // 녹음된 음성이 있으면 그걸 튼다 (아나운서는 앞 대사가 끝난 뒤 이어서, 심판·코치는 앞 대사를 끊고 바로)
+      try {
+        const V = root.PFC_VOICE, f = V && !this.mute && this.recVoice !== false && V[text];
+        if (f) {
+          const vs = this.vs || (this.vs = { q: [], cur: null, who: null });
+          const play = (it) => {
+            const a = new Audio('voice/' + it.f); a.volume = it.who === 'ann' ? 1 : 0.95; vs.cur = a; vs.who = it.who;
+            const next = () => { if (vs.cur !== a) return; vs.cur = null; const n = vs.q.shift(); if (n) play(n); };
+            a.onended = next; a.onerror = () => { next(); };
+            const pr = a.play(); if (pr && pr.catch) pr.catch(() => { next(); this.speakTTS(it.text, it.who); });
+          };
+          if (who === 'ann' && vs.cur && vs.who === 'ann') { vs.q.push({ f, who, text }); return; }
+          if (vs.cur) { try { vs.cur.pause(); } catch (e) { /* */ } vs.cur = null; vs.q.length = 0; }
+          try { root.speechSynthesis && root.speechSynthesis.cancel(); } catch (e) { /* */ }
+          play({ f, who, text });
+          return;
+        }
+      } catch (e) { /* 아래 브라우저 음성으로 */ }
+      this.speakTTS(text, who);
+    }
+    speakTTS(text, who) {
       try {
         const S = root.speechSynthesis;
         if (!S || this.mute) return;
@@ -801,13 +822,13 @@
         return;
       }
       if (this.phase === 'cage') {
-        const D = 12; // 선수 소개(체급·신장·체중·리치·전적)가 길어진 만큼 뒤 순서를 민다
+        const D = 21.5; // 선수 소개(체급·신장·체중·리치·전적)가 길어진 만큼 뒤 순서를 민다
         const cues = [
           [0.3, () => { this.musicSet(0, 7000, 2.5); if (this.flash) this.flash.base = 8; this.caption('', ''); this.speak('신사 숙녀 여러분! 오늘 밤의 메인 이벤트! 라이트헤비급, 5분 3라운드 경기입니다!', 'ann'); this.caption('MAIN EVENT', '라이트헤비급 · 5분 3라운드'); this.roar(0.6, 2.5); }],
-          [4.6, () => { this.caption('', ''); this.tape(true); }],
-          [5.0, () => { this.lower('BLUE', 'MARCUS "THE HAMMER" STEEL', '188cm · 92.9kg · 리치 193cm · 18승 3패 (12KO) · 노스윈드 짐'); this.flashBurst(50); this.oppWave = this.t; this.speak('먼저 청코너! 신장 188센티미터, 체중 92.9킬로그램, 리치 193센티미터! 전적 18승 3패, 12번의 케이오승! 노스윈드 짐 소속! 마커스, 더 해머, 스틸!', 'ann'); this.roar(0.7, 2.2); }],
-          [13.6, () => { this.lower(null); this.roar(0.8, 2); }],
-          [14.2, () => { this.lower('RED', 'YOU', '라이트헤비급 · PFC 데뷔전 · 0승 0패 · 픽셀 짐'); this.flashBurst(90); this.speak('그리고 홍코너! 오늘 밤 피에프씨 데뷔전을 치르는 도전자! 픽셀 짐 소속!', 'ann'); this.roar(1.0, 3.2); this.crowd(0.25, 9000, 0.4); }],
+          [8.2, () => { this.caption('', ''); this.tape(true); }],
+          [8.6, () => { this.lower('BLUE', 'MARCUS "THE HAMMER" STEEL', '188cm · 92.9kg · 리치 193cm · 18승 3패 (12KO) · 노스윈드 짐'); this.flashBurst(50); this.oppWave = this.t; this.speak('먼저 청코너! 신장 188센티미터, 체중 92.9킬로그램, 리치 193센티미터! 전적 18승 3패, 12번의 케이오승! 노스윈드 짐 소속! 마커스, 더 해머, 스틸!', 'ann'); this.roar(0.7, 2.2); }],
+          [23.0, () => { this.lower(null); this.roar(0.8, 2); }],
+          [23.6, () => { this.lower('RED', 'YOU', '라이트헤비급 · PFC 데뷔전 · 0승 0패 · 픽셀 짐'); this.flashBurst(90); this.speak('그리고 홍코너! 오늘 밤 피에프씨 데뷔전을 치르는 도전자! 픽셀 짐 소속!', 'ann'); this.roar(1.0, 3.2); this.crowd(0.25, 9000, 0.4); }],
           [10.2 + D, () => { this.lower(null); this.tape(false); this.crowd(0.1, 9000, 1.5); this.speak('두 선수, 가운데로', 'ref'); this.caption('', '심판: 두 선수 가운데로'); this.oppS.tz = -1.05; }],
           [12.0 + D, () => { this.speak('규칙은 대기실에서 설명했다. 내 지시에 따르고, 깨끗하게 싸워. 글러브 터치', 'ref'); this.caption('', '주먹을 앞으로 뻗어 글러브를 맞대세요'); this.touchOpen = true; this.oppReach = 1; }],
           [17.5 + D, () => { if (!this.touched) this.caption('', ''); }],
@@ -817,7 +838,7 @@
         ];
         while (this.cue < cues.length && t >= cues[this.cue][0]) { cues[this.cue][1](); this.cue++; }
         // 내 심장 소리: 선수 소개부터 점점 빨라지고 커지다가 '파이트'에서 멈춘다
-        if (t > 14 && t < 20.4 + D) this.heart(t - D);
+        if (t > 23 && t < 20.4 + D) this.heart(t - D);
         if (this.touched && this.touchOpen && !this.touchDoneT) { this.touchDoneT = t; }
         if (this.touchDoneT && t - this.touchDoneT > 1.2 && this.cue < 8) { this.cue = 8; this.touchDoneT = 0; }
         // 코너 → 가운데: 내 자리를 경기 시작 자리(원점)로 옮긴다
@@ -945,7 +966,7 @@
         [0.4, () => this.speak('그만!', 'ref')],
         [2.2, () => { this.caption(undefined, '심판이 경기를 중단했습니다'); }],
         [3.4, () => { const el = Math.max(1, Math.round((Date.now() - (this.fightT0 || Date.now())) / 1000)), rd = Math.floor(el / 300) + 1, mm = Math.floor((el % 300) / 60), ss = el % 60;
-          this.speak(`레퍼리 스톱! ${rd}라운드 ${mm ? mm + '분 ' : ''}${ss}초, 케이오 승! 승자, 홍코너 도전자!`, 'ann'); this.lower('RED', 'YOU', `KO 승 · ${rd}R ${mm}:${String(ss).padStart(2, '0')}`); this.roar(1, 3); this.crowd(0.12, 9000, 2.5); this.fightT0 = Date.now() + 4000; }],
+          this.speak(root.PFC_VOICE && this.recVoice !== false ? '레퍼리 스톱! 케이오 승! 승자, 홍코너 도전자!' : `레퍼리 스톱! ${rd}라운드 ${mm ? mm + '분 ' : ''}${ss}초, 케이오 승! 승자, 홍코너 도전자!`, 'ann'); this.lower('RED', 'YOU', `KO 승 · ${rd}R ${mm}:${String(ss).padStart(2, '0')}`); this.roar(1, 3); this.crowd(0.12, 9000, 2.5); this.fightT0 = Date.now() + 4000; }],
         [6.6, () => { this.lower(null); this.caption(undefined, ''); }],
       ];
       while (s.cue < cues.length && s.t >= cues[s.cue][0]) cues[s.cue++][1]();
