@@ -919,6 +919,7 @@
       rig.vx += (vx / n) * 16 * k + (Math.random() - 0.5) * 2 * k;
       rig.vy += (4 + 9 * Math.max(0, -vz / n) + 4 * Math.max(0, vy / n)) * k;
       if (part === 'head') { this.rig.body.vx += (vx / n) * 4 * k; this.rig.body.vy += 3 * k; }
+      else if (h.zone === 'body' && !light) { const fo = this.rig.fold || (this.rig.fold = { x: 0, v: 0 }); fo.v += 7 * k; rig.vy *= 0.35; } // 몸통을 맞으면 뒤로 젖혀지지 않고 '윽' 하며 앞으로 접힌다
       this.rig.flash[part] = 0.35 * k; // 맞은 자리가 살짝 붉어지는 정도만
       this.impactFx(h.point, 0.35 + 0.65 * k);
       if (this.oppGuard && h.zone !== 'leg') this.oppGuard.onHit(h.zone, h.damage, this.poseNow());
@@ -1089,7 +1090,7 @@
       rot.yaw += (dz(hr.yaw, 0.55) - rot.yaw) * rf;
       rot.pitch += (dz(hr.pitch, 0.4) - rot.pitch) * rf;
       rot.roll += (dz(hr.roll, 0.3) * 0.5 - rot.roll) * rf;
-      cam.rotation.set(-rot.pitch + (Math.random() - 0.5) * this.shake, rot.yaw + (Math.random() - 0.5) * this.shake, rot.roll);
+      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) + (Math.random() - 0.5) * this.shake, rot.yaw + (Math.random() - 0.5) * this.shake, rot.roll);
       this.fovKick = (this.fovKick || 0) * Math.exp(-dt * 9);
       cam.getWorldDirection(this.nearClip.normal);
       this.nearClip.constant = -(this.nearClip.normal.dot(cam.position) + (this.armMode !== 'old' ? -5 : NC)); // 방향으로 그리는 팔은 자르지 않는다 (어깨가 화면 밖 아래에 있다)
@@ -1372,7 +1373,9 @@
       this.breath = (this.breath || 0) + adt * (1.5 + 2.2 * (this.hurt || 0) + Math.min(2.5, (Math.abs(rig.body.vx) + Math.abs(rig.body.vy)) * 2));
       const br = Math.sin(this.breath);
       this.oppUpper.scale.set(1 + 0.006 * br, 1 + 0.004 * br, 1 + 0.022 * br);
-      this.oppUpper.rotation.set(-rig.body.y * 0.45 - 0.006 * br, 0, -rig.body.x * 0.35);
+      const fo = rig.fold || (rig.fold = { x: 0, v: 0 });
+      fo.v += (-38 * fo.x - 7.5 * fo.v) * adt; fo.x += fo.v * adt;
+      this.oppUpper.rotation.set(-rig.body.y * 0.45 - 0.006 * br + fo.x * 0.55, 0, -rig.body.x * 0.35);
       // 눈은 내 얼굴(카메라)을 따라온다
       if (this.oppEyes) {
         const cl = this.camLocal;
@@ -1380,7 +1383,7 @@
         const ey = Math.max(-0.25, Math.min(0.25, Math.atan2(cl.y - 1.6, Math.max(0.3, cl.z - opp.position.z))));
         for (const e of this.oppEyes) { e.rotation.y += (ex - e.rotation.y) * Math.min(1, dt * 10); e.rotation.x += (e.userData.baseX - ey - e.rotation.x) * Math.min(1, dt * 10); }
       }
-      this.oppHead.rotation.set(-rig.head.y * 1.0, rig.head.x * 1.1, -rig.head.x * 0.6);
+      this.oppHead.rotation.set(-rig.head.y * 1.0 + fo.x * 0.35, rig.head.x * 1.1, -rig.head.x * 0.6);
       this.oppHead.position.x = rig.head.x * 0.1;
       // 머리는 가만히 있지 않고 조금씩 움직인다 (맞히기 쉬운 고정 표적이 되지 않게, 그러나 과하지 않게)
       // 체력이 3분의 1 아래로 떨어지면 계속 비틀거린다 (다리가 풀리고 고개가 처진다)

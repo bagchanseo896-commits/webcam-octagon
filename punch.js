@@ -32,7 +32,7 @@
         reach: num('PT_REACH', 0.45),  // 최소 뻗은 비율 (이것의 0.6배)
         out: num('PT_OUT', 0.31),       // 평소보다 이만큼 더 뻗어야 한다
         back: 0.3,                     // 뻗었던 거리의 30% 이상 거두면 재장전
-        latch: num('PT_LATCH', 100), mildR: num('PT_MR', 0), mildO: num('PT_MO', 5), gateW: num('PT_GW', 0.42), gateU: num('PT_GU', 0.31), cooldown: 170, other: 160, body: 0.25, rise: num('PT_RISE', 8.6), bothUp: num('PT_BU', 0.3), limbVis: 0.12, edge: 0.1, steady: 3,
+        latch: num('PT_LATCH', 100), mildR: num('PT_MR', 0), mildO: num('PT_MO', 5), gateW: num('PT_GW', 0.42), gateU: num('PT_GU', 0.31), cooldown: 170, other: 160, body: 0.25, rise: num('PT_RISE', 8.6), bothUp: num('PT_BU', 0.3), hang: num('PT_HANG', 0.8), limbVis: 0.12, edge: 0.1, steady: 3,
       }, opts);
       this.reset();
     }
@@ -107,7 +107,8 @@
           // 팔이 앞(카메라 쪽)을 향해 있어야 주먹이다: 가드를 올리거나 손을 내리는 동작은 팔이 위아래로 서 있다
           const fwdOk = (h.z - m.z) / armLen > w.gateW && (h.z - g.z) / (dist3(h, g) || 0.28) > w.gateU;
           if (u.sig) { u.sig.gw = (h.z - m.z) / armLen; u.sig.gu = (h.z - g.z) / (dist3(h, g) || 0.28); u.sig.need = this.need(u); u.sig.fast = fast; u.sig.other = otherJust; u.sig.glitch = glitch; u.sig.steady = u.steady; }
-          if (u.armed && !u.pending && !otherJust && fwdOk && u.steady >= w.steady && !glitch &&
+          const hang = (m.y - h.y) / armLen > w.hang; // 팔이 아래로 늘어져 있으면 주먹이 아니다 (깊이 추정이 튀어도 걸러진다)
+          if (u.armed && !u.pending && !otherJust && fwdOk && !hang && u.steady >= w.steady && !glitch &&
               ((fastL && b > this.need(u)) || rising) && t - u.last > w.cooldown) {
             u.armed = false; u.last = t; u.top = b; u.vr0 = u.vr;
             u.pending = { t, x0: h0.x, y0: h0.y, wy0: h0.wy, wz0: h0.wz, t0: h0.t, peakV: u.vz, lowest: sy, highest: sy, rising: rising && !(fast && b > this.need(u)) };
