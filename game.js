@@ -880,8 +880,11 @@
     // 막혔을 때: 글러브끼리 부딪히는 소리와 작은 흔들림만 있고 대미지는 없다
     onBlock(b) {
       const broke = this.oppGuard.onBlocked(this.poseNow());
-      this.shake = Math.max(this.shake, 0.006);
-      this.rig.body.vy += 1.2 * b.power; this.rig.head.vy += 0.8 * b.power;
+      // 막혀도 주먹의 무게는 전해진다: 가드째로 고개가 밀리고 살짝 물러난다
+      this.shake = Math.max(this.shake, 0.007 + 0.007 * b.power);
+      this.rig.body.vy += 2.2 * b.power; this.rig.head.vy += 2.8 * b.power;
+      this.hitStop = Math.max(this.hitStop, 0.03);
+      this.foot.back = Math.min(0.2, this.foot.back + 0.05 * b.power);
       this.impactFx(b.point, 0.25, true);
       try { const ac = this.initAudio(); if (ac) { const now = ac.currentTime, v = 0.3 + 0.4 * b.power; this.burst(900, 0.8, 0.05, 2.6 * v, 'bandpass', now); this.burst(260, 0.7, 0.08, 1.8 * v, 'lowpass', now); } } catch (e) { /* */ }
       if (this.ui.blocked) this.ui.blocked(this.project(b.point), broke);
