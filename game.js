@@ -28,6 +28,7 @@
       this.ptrig = root.PunchTrigger ? new root.PunchTrigger() : null;
       this.punchOn = true;
       this.pm = { left: null, right: null }; // 날아가는 중인 주먹
+      this.km = { left: null, right: null }; // 나가는 중인 발차기·무릎
       // 상대의 가드: 얼굴을 연달아 맞으면 가드를 올리고(얼굴은 막히고 몸통이 빈다), 몸통을 연달아 맞으면 팔을 내린다(몸통은 막히고 얼굴이 빈다).
       // 공격은 하지 않는다. 막고, 비우고, 휘청이는 반응만 한다
       const G = this;
@@ -637,17 +638,19 @@
         if (this.punchOn !== false) {
           const KIND = { hook: 'hook', body_hook: 'hook', uppercut: 'upper' };
           hs = hs.filter((h) => {
+            if (!h.arm && !/Elbow/.test(h.limb) && this.km[h.side] && t - this.km[h.side].t0 < 900) { this.combat.health = Math.min(this.combat.maxHealth, this.combat.health + h.damage); return false; } // 나가는 중인 발차기는 닿는 순간에 한 번만 맞는다
             if (!h.arm || /Elbow/.test(h.limb) || h.type === 'elbow') return true;
             this.combat.health = Math.min(this.combat.maxHealth, this.combat.health + h.damage); // 판정기가 이미 깎은 체력을 되돌린다
             this.startPunch(h.side, KIND[h.type] || 'straight', h.zone === 'head' ? 'head' : 'body', Math.max(0.3, Math.min(1, (h.speed - 2) / 5)), t);
             return false;
           });
           for (const e of r.events) {
-            if (/kick|knee|elbow/.test(e.type)) continue;
+            if (/kick|knee/.test(e.type)) { if (r.state && r.state.legsVisible && this.startKick(e.side, e.type, t)) hs = hs.filter((h) => { if (h.arm || h.side !== e.side || /Elbow/.test(h.limb)) return true; this.combat.health = Math.min(this.combat.maxHealth, this.combat.health + h.damage); return false; }); continue; }
+            if (/elbow/.test(e.type)) continue;
             this.startPunch(e.side, KIND[e.type] || 'straight', /^body_/.test(e.type) ? 'body' : 'head', 0.6, t);
           }
         }
-        for (const h of hs) { if (h.arm) this.lastContact = Object.assign(this.lastContact || {}, { [h.side]: t }); this.onHit(h); }
+        for (const h of hs) { if (!h.arm && !h.trig) (this.lastLegHit || (this.lastLegHit = {}))[h.side] = t; if (h.arm) this.lastContact = Object.assign(this.lastContact || {}, { [h.side]: t }); this.onHit(h); }
         if (this.pre && this.pre.phase === 'fight' && this.coachOn !== false) this.pre.corner(o.limbs, t, hs);
         if (this.pre && this.pre.phase === 'fight') this.pre.breathe(o.limbs, t);
       } else if (this.koT >= 0 && this.pre && this.pre.phase === 'fight') this.pre.corner(o.limbs, t, []); // KO 뒤 두 손 들기
@@ -958,6 +961,56 @@
       // 훅은 옆얼굴(옆구리)에, 어퍼컷은 턱 밑에 꽂힌다
       const hk = p.kind === 'hook' ? 1 : 0, up = p.kind === 'upper' ? 1 : 0;
       return { x: z.x + sx * (0.03 + 0.05 * hk), y: z.y + (p.height === 'body' ? -0.03 * up : -0.07 - 0.04 * up), z: z.z + z.r * (0.6 - 0.2 * hk), zone: z };
+    }
+    // ---------- 발차기·무릎: 인식되면 발이 상대의 그 높이로 날아가 닿는 순간에 맞는다 (주먹과 같은 방식) ----------
+    startKick(side, type, t) {
+      const k = this.km[side];
+      if ((k && t - k.t0 < 800) || this.koT >= 0 || (this.pre && this.pre.active) || this.pko > 0) return false;
+      this.km[side] = { t0: t, side, type, out: type === 'knee' ? 140 : 170, hold: 0, done: false, noHit: !!(this.lastLegHit && t - (this.lastLegHit[side] || -1e9) < 500) }; // 방금 닿음 판정으로 맞은 발차기는 모양만 보여 준다 (두 번 맞지 않게)
+      try { this.swingSound(side, 0.9); } catch (e) { /* */ }
+      return true;
+    }
+    kickTarget(k) {
+      const zs = this.combat.zones(), sx = k.side === 'left' ? -1 : 1;
+      const z = k.type === 'high_kick' ? zs[0] : k.type === 'low_kick' ? zs[sx < 0 ? 5 : 6] : k.type === 'middle_kick' || k.type === 'side_kick' ? zs[1] : zs[2];
+      const round = /low|middle|high/.test(k.type); // 돌려차기는 옆에서 들어간다
+      return { x: z.x + (round ? sx * z.r * 0.6 : 0), y: z.y - (k.type === 'high_kick' ? 0.12 : 0), z: z.z + z.r * (round ? 0.35 : 0.75), zone: z, round };
+    }
+    kickFrame() {
+      const now = this.poseNow();
+      for (const side of ['left', 'right']) {
+        const k = this.km[side];
+        if (!k) continue;
+        const a = now - k.t0;
+        if (a > k.out + k.hold + 380) { this.km[side] = null; continue; }
+        if (k.done || a < k.out) continue;
+        k.done = true;
+        if (k.noHit) { k.hold = 90; continue; }
+        if (this.koT >= 0) { k.miss = true; continue; }
+        const tg = this.kickTarget(k), sx = side === 'left' ? -1 : 1;
+        const d = this.combat.oppDist + Math.max(0, this.foot ? this.foot.z : 0);
+        this.ui.move(`${SIDE[side]}${k.type === 'knee' ? '무릎' : '발'} ${root.MoveDetector.LABELS[k.type]}`);
+        if (d > (k.type === 'knee' ? 0.95 : 1.5)) { k.miss = true; k.hold = 40; if (this.ui.missed) this.ui.missed(); continue; }
+        const high = k.type === 'high_kick';
+        const blocked = high && this.oppGuard && this.oppGuard.blocks({ side, kind: 'hook', height: 'head', power: 1 }, now);
+        const dir = tg.round ? { x: -sx, y: high ? 0.2 : 0, z: -0.3 } : { x: 0, y: k.type === 'knee' ? 0.6 : 0.1, z: -1 };
+        if (blocked) { k.hold = 90; this.onBlock({ side, point: { x: tg.x, y: tg.y, z: tg.z }, power: 1, dir, height: 'head', type: k.type }); continue; }
+        const base = { low_kick: 8, middle_kick: 12, high_kick: 13, front_kick: 10, side_kick: 11, knee: 13 }[k.type] || 9;
+        const counter = this.ai && (this.ai.st === 'recover' || this.ai.st === 'strike');
+        const damage = Math.max(1, Math.round(base * tg.zone.mult * (counter ? 1.35 : 1)));
+        this.combat.health = Math.max(0, this.combat.health - damage);
+        k.hold = 110;
+        this.onHit({ limb: side + 'Foot', side, arm: false, zone: tg.zone.name, zoneLabel: tg.zone.label, speed: 7, damage, point: { x: tg.x, y: tg.y, z: tg.z }, type: k.type, open: false, t: now, ko: this.combat.health <= 0, trig: true, dir, clean: counter });
+      }
+    }
+    // 그려질 발 위치: 지금 발 자리에서 목표로 나가 닿고, 잠깐 붙었다가 돌아온다
+    kickPos(side, pos) {
+      const k = this.km[side], a = this.poseNow() - k.t0, tg = this.kickTarget(k), sx = side === 'left' ? -1 : 1;
+      let u = a < k.out ? a / k.out : a < k.out + k.hold ? 1 : Math.max(0, 1 - (a - k.out - k.hold) / 300);
+      u = u * u * (3 - 2 * u);
+      const stop = k.miss ? 0.75 : 1; // 안 닿는 거리면 상대 앞에서 멈춘다
+      const arc = tg.round ? Math.sin(Math.PI * Math.min(1, a / k.out) * 0.5 + (a >= k.out ? Math.PI / 2 : 0)) : 0;
+      return { x: pos.x + (tg.x - pos.x) * u * stop + (tg.round && a < k.out ? sx * 0.3 * Math.sin(Math.PI * u) : 0) * (arc ? 1 : 0), y: pos.y + (tg.y - pos.y) * u, z: pos.z + (tg.z - pos.z) * u * stop };
     }
     // 화면 프레임마다: 글러브가 목표에 닿는 바로 그 순간에 타격을 낸다 (닿은 뒤 잠깐 붙어 있다가 돌아온다)
     punchFrame() {
@@ -1302,17 +1355,17 @@
       this.world.updateMatrixWorld(true);
       this.camLocal.copy(cam.position);
       this.world.worldToLocal(this.camLocal);
-      if (this.punchOn !== false) this.punchFrame();
+      if (this.punchOn !== false) { this.punchFrame(); this.kickFrame(); }
       if (this.fxPool) for (const f of this.fxPool) { if (f.t >= 1) { f.m.visible = false; continue; } f.t += dt / 0.09; const sc = (0.08 + 0.2 * f.k) * (0.6 + 1.0 * f.t); f.m.scale.set(sc, sc, 1); f.m.material.opacity = Math.max(0, 1 - f.t) * (0.5 + 0.5 * f.k); }
       // 내 손과 발
       for (const key in this.me) {
         const m = this.me[key], l = o && o.limbs[key];
         const dirArm = !!(l && l.arm && this.armMode !== 'old' && this.adir && this.adir[l.side] && this.adir[l.side].ok);
-        const show = !!(l && (l.visible || dirArm) && (l.arm || l.pos.y > -EYE + 0.3));
+        const show = !!(l && (l.visible || dirArm) && (l.arm || l.pos.y > -EYE + 0.3 || (/Foot/.test(key) && this.km[l.side])));
         m.end.visible = m.seg.visible = m.seg2.visible = m.joint.visible = show;
         if (m.capE) m.capE.visible = m.capS.visible = show;
         if (!show) { m.has = false; m.hasD = false; if (m.hand) m.hand.g.visible = false; if (m.cut) m.cut.visible = false; continue; }
-        const lp0 = l.arm && this.punchOn !== false && this.pm[l.side] ? this.punchPos(l.side, l.pos) : l.pos;
+        const lp0 = l.arm && this.punchOn !== false && this.pm[l.side] ? this.punchPos(l.side, l.pos) : !l.arm && /Foot/.test(key) && this.km[l.side] ? this.kickPos(l.side, l.pos) : l.pos;
         const tp = this.tmpV.set(lp0.x, lp0.y + EYE, lp0.z);
         // 글러브와 발은 상대 몸을 뚫고 들어가지 않는다: 닿은 자리에서 멈춘다
         if (this.koT < 0 && !preOn) {
@@ -1330,6 +1383,8 @@
         const tr = this.tmpV.set(l.root.x, l.root.y + EYE, l.root.z);
         if (!m.has) m.root.copy(tr); else m.root.lerp(tr, follow);
         }
+        // 발차기 중에는 무릎을 골반과 발 사이에 둔다: 정강이만 길게 늘어난 막대처럼 보이지 않게
+        if (!l.arm && /Foot/.test(key) && this.km[l.side]) { m.mid.copy(m.root).lerp(m.pos, 0.52); m.mid.y += 0.08; if (/low|middle|high/.test(this.km[l.side].type)) m.mid.x += (l.side === 'left' ? -1 : 1) * 0.2; }
         m.has = true;
         // 어깨-팔꿈치-손목(골반-무릎-발목)을 따로 그려서 관절이 꺾이는 게 보이게 한다
         // 접히는 방향: 팔꿈치(무릎)가 어깨-손목 직선에서 벗어난 쪽의 반대가 안쪽
