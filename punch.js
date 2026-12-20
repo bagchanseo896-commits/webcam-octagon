@@ -32,7 +32,7 @@
         reach: num('PT_REACH', 0.45),  // 최소 뻗은 비율 (이것의 0.6배)
         out: num('PT_OUT', 0.31),       // 평소보다 이만큼 더 뻗어야 한다
         back: 0.3,                     // 뻗었던 거리의 30% 이상 거두면 재장전
-        latch: num('PT_LATCH', 100), mildR: num('PT_MR', 0), mildO: num('PT_MO', 5), gateW: num('PT_GW', 0.42), gateU: num('PT_GU', 0.31), cooldown: 170, other: 160, body: 0.25, rise: num('PT_RISE', 8.6), bothUp: num('PT_BU', 0.3), hang: num('PT_HANG', 0.8), upBent: num('PT_UB', 0.86), upGW: num('PT_UGW', 9), histMs: num('PT_HM', 135), fpsComp: num('PT_FC', 0.25), upGU: num('PT_UGU', 0.2), hookSw: num('PT_HS', 6), hookY: num('PT_HY', 0.6), riseCancel: num('PT_RC', 0.6), limbVis: 0.12, edge: 0.1, steady: 3,
+        latch: num('PT_LATCH', 100), mildR: num('PT_MR', 0), mildO: num('PT_MO', 5), gateW: num('PT_GW', 0.42), gateU: num('PT_GU', 0.31), cooldown: 170, other: 160, body: 0.25, rise: num('PT_RISE', 8.6), bothUp: num('PT_BU', 0.3), hang: num('PT_HANG', 0.8), upBent: num('PT_UB', 0.86), upGW: num('PT_UGW', 9), histMs: num('PT_HM', 135), fpsComp: num('PT_FC', 0.25), minGain: num('PT_MG', 0.08), upGU: num('PT_UGU', 0.2), hookSw: num('PT_HS', 6), hookY: num('PT_HY', 0.6), riseCancel: num('PT_RC', 0.6), limbVis: 0.12, edge: 0.1, steady: 3,
       }, opts);
       this.reset();
     }
@@ -119,8 +119,12 @@
           const hang = (m.y - h.y) / armLen > w.hang; // 팔이 아래로 늘어져 있으면 주먹이 아니다 (깊이 추정이 튀어도 걸러진다)
           // 올려치기는 팔을 굽힌 채 올라가서 손이 앞으로 덜 나온다: 올라가는 단서에는 앞쪽 기준을 낮춘다
           const fwdUp = (h.z - m.z) / armLen > w.upGW && (h.z - g.z) / (dist3(h, g) || 0.28) > w.upGU;
+          // 팔을 이미 뻗고 있는 채로 살짝 떨리는 것은 주먹이 아니다: 최근 0.25초 사이에 실제로 팔이 더 뻗어 나왔어야 한다 (훅·올려치기는 뻗지 않으므로 예외)
+          u.bh = (u.bh || []).filter((x) => t - x.t <= 250); let bMin = b; for (const x of u.bh) if (x.b < bMin) bMin = x.b; u.bh.push({ t, b });
+          const gained = w.minGain <= 0 || b - bMin > w.minGain;
+          if (u.sig) { u.sig.gain = b - bMin; }
           if (u.armed && !u.pending && !otherJust && !hang && u.steady >= w.steady && !glitch &&
-              ((fwdOk && ((fastL && b > this.need(u)) || rising || hookSw)) || (rising && fwdUp)) && t - u.last > w.cooldown) {
+              ((fwdOk && ((fastL && gained && b > this.need(u)) || rising || hookSw)) || (rising && fwdUp)) && t - u.last > w.cooldown) {
             u.armed = false; u.last = t; u.top = b; u.vr0 = u.vr;
             u.pending = { t, x0: h0.x, y0: h0.y, wy0: h0.wy, wz0: h0.wz, t0: h0.t, peakV: u.vz, lowest: sy, highest: sy, rising: rising && !(fast && b > this.need(u)) };
             u.why = (u.vz > w.speed ? 'z' : '') + (u.vopen > w.open && u.vz > w.speed * 0.35 ? 'o' : '') + (swing ? 's' : '') + (u.vr > w.extend ? 'r' : '') + (rising ? 'u' : '') + (hookSw ? 'h' : '');
