@@ -951,6 +951,7 @@
       this.rig.flash[part] = 0.14 * Math.min(1, k); // 맞은 자리가 살짝 붉어지는 정도만
       this.impactFx(h.point, 0.35 + 0.65 * k);
       if (this.oppGuard && h.zone !== 'leg') this.oppGuard.onHit(h.zone, h.damage, this.poseNow());
+      if (this.oppGuard && part === 'head' && !light) this.oppGuard.knock = Math.max(this.oppGuard.knock || 0, Math.min(1, 0.45 + 0.55 * k));
       this.shake = Math.max(this.shake, 0.006 + 0.022 * k);
       this.hitStop = Math.max(this.hitStop, k > 0.35 ? 0.03 + 0.07 * k : 0);
       if (light) { this.thud(k, h.zone); this.ui.health(this.combat.health / this.combat.maxHealth); this.hitText(h); this.ui.stats(st); return; }
@@ -1401,7 +1402,9 @@
         const og = this.oppGuard, ob = this.oppBones;
         og.tick(adt, this.poseNow(), this.koT < 0 && this.calT < 0);
         const dzg = Math.min(1, (this.dazeT || 0) / 0.6); // 휘청이면 손이 풀려 내려온다
-        const ay = -0.5 * og.h + 0.3 * og.l, fx = -0.25 * og.h - 0.3 * og.l + 0.3 * dzg, fz = 0.08 * og.h + 0.5 * og.l, ax = 0.6 * og.l + 0.5 * dzg, az = 0; // 내린 가드: 팔뚝을 명치 앞에 포갠다
+        og.knock = Math.max(0, (og.knock || 0) - adt * 3.2); // 얼굴을 맞으면 가드하던 손이 순간 벌어졌다 돌아온다
+        const kn = og.knock * og.knock * (3 - 2 * og.knock);
+        const ay = -0.5 * og.h + 0.3 * og.l + 0.22 * kn, fx = -0.25 * og.h - 0.3 * og.l + 0.3 * dzg + 0.08 * kn, fz = 0.08 * og.h + 0.5 * og.l, ax = 0.6 * og.l + 0.5 * dzg + 0.12 * kn, az = 0; // 내린 가드: 팔뚝을 명치 앞에 포갠다
         const q = this.poseTest; // 자세 시험용: [ax, ay, az, fx, fy, fz]
         if (q && q.length) { ob.armL.rotation.set(q[0], q[1], q[2]); ob.armR.rotation.set(q[0], -q[1], -q[2]); ob.foreL.rotation.set(q[3], q[4], q[5]); ob.foreR.rotation.set(q[3], -q[4], -q[5]); }
         else { ob.armL.rotation.set(ax, ay, az); ob.armR.rotation.set(ax, -ay, -az); ob.foreL.rotation.set(fx, 0, fz); ob.foreR.rotation.set(fx, 0, -fz); }
