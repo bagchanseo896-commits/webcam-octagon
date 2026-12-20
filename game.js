@@ -379,6 +379,8 @@
         m.cut.visible = false; m.cut.frustumCulled = false; this.scene.add(m.cut);
         m.L1 = m.seg2.userData.len || 0.28; m.L2 = m.seg.userData.len || 0.266;
         m.pole = new T.Vector3(left0(key) ? -0.5 : 0.5, -0.8, 0.2).normalize();
+        // 내 팔 그림자가 상대 가슴에 얼룩처럼 떨어져 지저분해 보인다: 팔은 그림자를 드리우지 않는다
+        for (const o of Object.values(m)) if (o && o.isObject3D) o.traverse((c) => { c.castShadow = false; });
       }
       // 맞을 때 튀는 땀방울
       const N = 90, pos = new Float32Array(N * 3).fill(-99);
