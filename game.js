@@ -296,7 +296,7 @@
       const T = this.T, D = root.FIGHTER_DATA.limbs;
       this.tmpA = new T.Vector3(); this.tmpB = new T.Vector3(); this.tmpC = new T.Vector3(); this.tmpM = new T.Matrix4();
       this.hintArm = new T.Vector3(0, 1, -1).normalize();
-      const tone = this.texture(root.FIGHTER_DATA.skinTex) ? new T.Color(0.84, 0.72, 0.64) : new T.Color(1.06, 1.02, 1.0); // 내 피부는 상대보다 조금 밝게
+      const tone = this.texture(root.FIGHTER_DATA.skinTex) ? new T.Color(0.62, 0.52, 0.46) : new T.Color(0.8, 0.76, 0.74); // 카메라 바로 앞이라 조명을 세게 받는다: 하얗게 뜨지 않게 톤을 낮춘다
       const skin = new T.MeshPhysicalMaterial({ map: this.texture(root.FIGHTER_DATA.skinTex), vertexColors: true, color: tone, roughness: 0.52, clearcoat: 0.2, clearcoatRoughness: 0.45, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
       const cloth = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
       const glove = new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.28 });
@@ -366,7 +366,7 @@
         if (arm) this.me[key].hand = (root.FIGHTER_DATA.hands && this.buildHandRig(left ? 'left' : 'right', mats)) || this.buildHand(flat, gloveFlat);
       }
       // 팔꿈치·어깨의 이음매를 덮는 살 (마디 사이가 끊겨 보이지 않게)
-      const capMat = new T.MeshPhysicalMaterial({ color: new T.Color(0.5, 0.33, 0.25), roughness: 0.6, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
+      const capMat = new T.MeshPhysicalMaterial({ color: new T.Color(0.37, 0.245, 0.185), roughness: 0.6, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
       const capGeo = new T.SphereGeometry(1, 20, 14);
       const capMatS = capMat.clone(); capMatS.clippingPlanes = [this.nearClip];
       for (const key of ['leftHand', 'rightHand']) {
