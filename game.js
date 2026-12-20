@@ -1255,7 +1255,7 @@
       const hz = o ? (mixMove ? Math.max(-0.06, Math.min(0.25, o.head.z - (this.hz0 || 0))) : o.head.z) : 0;
       const camFollow = 1 - Math.exp(-dt * 12); // 시점은 손보다 차분하게 따라간다
       cam.position.x += (hx - cam.position.x) * camFollow;
-      cam.position.y += (EYE + hy - cam.position.y) * camFollow;
+      cam.position.y += (EYE + hy - 0.9 * (this.downS || 0) - cam.position.y) * camFollow;
       // 시점은 눈보다 조금 뒤에 둔다: 얼굴 가까이 올린 글러브가 화면을 다 가리지 않게
       // 주먹을 낼 때 몸이 실려 시점이 살짝 앞으로 나간다
       let lunge = 0;
@@ -1284,7 +1284,10 @@
       const koLook = this.koT >= 0 ? Math.min(1, Math.max(0, (this.koT - 0.25) / 0.7)) * Math.min(1, Math.max(0, (6.3 - this.koT) / 0.8)) : 0;
       this.koLook = (this.koLook || 0) + (koLook - (this.koLook || 0)) * (1 - Math.exp(-dt * 5));
       const pk = this.pKick || (this.pKick = { x: 0, y: 0 }); pk.x *= Math.exp(-dt * 7); pk.y *= Math.exp(-dt * 7); // 맞으면 고개가 돌아간다
-      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) - 0.42 * this.koLook + pk.y + (Math.random() - 0.5) * this.shake, rot.yaw + pk.x + (Math.random() - 0.5) * this.shake, rot.roll + pk.x * 0.6);
+      // 내가 쓰러지면 시점이 무너져 바닥에서 올려다보다가, 일어나며 돌아온다
+      this.downS = (this.downS || 0) + ((this.pko > 1.3 ? 1 : 0) - (this.downS || 0)) * (1 - Math.exp(-dt * (this.pko > 1.3 ? 5 : 2.4)));
+      const dn = this.downS;
+      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) - 0.42 * this.koLook + pk.y + 0.55 * dn + (Math.random() - 0.5) * this.shake, rot.yaw + pk.x + (Math.random() - 0.5) * this.shake, rot.roll + pk.x * 0.6 + 0.4 * dn);
       this.fovKick = (this.fovKick || 0) * Math.exp(-dt * 9);
       cam.getWorldDirection(this.nearClip.normal);
       this.nearClip.constant = -(this.nearClip.normal.dot(cam.position) + (this.armMode !== 'old' ? -5 : NC)); // 방향으로 그리는 팔은 자르지 않는다 (어깨가 화면 밖 아래에 있다)
