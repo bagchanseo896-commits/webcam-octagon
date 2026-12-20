@@ -731,9 +731,35 @@
           const type = away > 0.25 ? 'middle_kick' : 'knee';
           this.lastCropKick = { t, side, type, rel, away };
           const fighting = this.koT < 0 && this.calT < 0 && !(this.pre && this.pre.active);
-          if (fighting && this.punchOn !== false) this.startKick(side, type, t);
+          if (fighting && this.punchOn !== false && this.startKick(side, type, t)) this.km[side].crop = true;
         }
       }
+    }
+    // 다리가 화면에 안 잡히는 킥(카메라가 허벅지에서 잘릴 때): 내 다리를 화면 아래에서 차올라오는 모양으로 그린다 (허벅지·정강이·발)
+    cropLegTick() {
+      const T = this.T, cam = this.camera;
+      if (!this.cropLeg) {
+        const skin = new T.MeshStandardMaterial({ color: new T.Color(0.62, 0.47, 0.38), roughness: 0.6 });
+        const shorts = new T.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.85 });
+        const mk = (r, len, mat) => { const g = new T.CapsuleGeometry(r, len, 6, 14); g.translate(0, len / 2 + r, 0); const m = new T.Mesh(g, mat); m.frustumCulled = false; m.visible = false; m.userData.len = len + 2 * r; this.scene.add(m); return m; };
+        const foot = new T.Mesh(new T.BoxGeometry(0.1, 0.07, 0.24).translate(0, 0, 0.08), skin); foot.visible = false; foot.frustumCulled = false; this.scene.add(foot);
+        this.cropLeg = { thigh: mk(0.085, 0.3, shorts), shin: mk(0.055, 0.32, skin), foot };
+      }
+      const C = this.cropLeg;
+      let k = null; for (const sd of ['left', 'right']) if (this.km[sd] && this.km[sd].crop) k = this.km[sd];
+      if (!k) { C.thigh.visible = C.shin.visible = C.foot.visible = false; return; }
+      const sx = k.side === 'left' ? -1 : 1;
+      cam.updateMatrixWorld();
+      const Hp = (this.tmpLH || (this.tmpLH = new T.Vector3())).set(sx * 0.13, -0.8, 0.08); cam.localToWorld(Hp);
+      const F0 = (this.tmpLF || (this.tmpLF = new T.Vector3())).set(sx * 0.16, -1.55, -0.15); cam.localToWorld(F0);
+      const fp = this.kickPos(k.side, { x: F0.x, y: F0.y - EYE, z: F0.z });
+      const F = (this.tmpLF2 || (this.tmpLF2 = new T.Vector3())).set(fp.x, fp.y + EYE, fp.z);
+      const K = this.tmpLK || (this.tmpLK = new T.Vector3());
+      if (k.type === 'knee') { K.copy(F); F.set(K.x + sx * 0.02, K.y - 0.36, K.z + 0.12); }
+      else { K.lerpVectors(Hp, F, 0.5); K.x += sx * 0.32; K.y -= 0.04; }
+      const seg = (m, a, b) => { const d = this.tmpA.subVectors(b, a), L = d.length() || 1e-3; m.position.copy(a); m.quaternion.setFromUnitVectors(this.tmpB.set(0, 1, 0), d.multiplyScalar(1 / L)); m.scale.set(1, L / m.userData.len, 1); m.visible = true; };
+      seg(C.thigh, Hp, K); seg(C.shin, K, F);
+      C.foot.position.copy(F); C.foot.quaternion.copy(C.shin.quaternion); C.foot.visible = true;
     }
     // 팔꿈치가 가드 때보다 얼마나 더 펴졌는지 (0~1). 가드 각도는 사람마다 달라서 낮은 쪽을 빠르게, 높은 쪽을 느리게 따라가는 기준선으로 잡는다
     realExtTick(l, follow, ad) {
@@ -852,6 +878,8 @@
       const ob = this.oppBones, W = (o) => o.getWorldPosition(new T.Vector3()), Q = (o) => o.getWorldQuaternion(new T.Quaternion());
       const oppQ = Q(opp), toWorldDir = (v) => v.clone().applyQuaternion(oppQ);
       const pairs = [];
+      // 처음(T자) 자세를 기억해 둔다: KO 때 팔다리를 이 자세 쪽으로 풀어 바닥에 대자로 뻗게 한다
+      const bind = {}; for (const n of ['LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm', 'Hips', 'Spine', 'Spine2']) { const b = nb(n); if (b) bind[n] = { b, q: b.quaternion.clone() }; }
       const add = (oldB, newB, oldDir, newChild) => {
         const nrq = Q(newB);
         let align = new T.Quaternion();
@@ -876,7 +904,7 @@
       const mine = new Set(); model.traverse((o) => mine.add(o));
       opp.traverse((c) => { if (!mine.has(c) && (c.isSkinnedMesh || c.isMesh)) { c.visible = false; (this.oppOld || (this.oppOld = [])).push(c); } });
       if (this.oppEyes) for (const e of this.oppEyes) e.visible = false;
-      this.oppGlb = { model, sk, pairs };
+      this.oppGlb = { model, sk, pairs, bind };
       return true;
     }
     oppGlbTick() {
@@ -884,6 +912,22 @@
       const T = this.T;
       this.opp.updateMatrixWorld(true);
       const q = this.tmpQ1 || (this.tmpQ1 = new T.Quaternion()), d = this.tmpQ2 || (this.tmpQ2 = new T.Quaternion()), pq = this.tmpQ3 || (this.tmpQ3 = new T.Quaternion());
+      // KO: 쓰러지면서 가드가 풀리고 팔이 바닥으로 늘어진다 (일어날 때 다시 가드)
+      const ko = this.koT >= 0 ? Math.min(Math.max(0, (this.koT - 0.25) / 0.9), Math.max(0, (7.5 - this.koT) / 1.2), 1) : 0;
+      const koW = ko * ko * (3 - 2 * ko);
+      // 공격할 때 골반이 같이 돈다: 오른손(크로스·오른 훅)은 오른쪽 골반이 앞으로, 왼 훅은 반대로. 바디샷은 무릎을 더 굽혀 자세를 낮춘다
+      const ai = this.ai, H = G.bind && G.bind.Hips;
+      if (H) {
+        let yaw = 0, drop = 0;
+        if (ai && ai.w > 0.01 && ai.kind !== 'kick') {
+          const pow = ai.st === 'wind' ? -0.35 * ai.w : ai.k; // 예비 동작에서 살짝 감았다가 치면서 돌린다
+          yaw = (ai.arm === 'R' ? 1 : -1) * (ai.kind === 'jab' ? 0.12 : ai.kind === 'hook' ? 0.42 : 0.3) * pow;
+          if (ai.kind === 'body') drop = ai.w;
+        }
+        G.hy = (G.hy || 0) + (yaw - (G.hy || 0)) * 0.35; G.hd = (G.hd || 0) + (drop - (G.hd || 0)) * 0.2;
+        H.b.quaternion.copy(H.q).multiply(q.setFromAxisAngle(this.tmpUpY || (this.tmpUpY = new T.Vector3(0, 1, 0)), G.hy * (1 - koW)));
+        G.drop = G.hd;
+      }
       for (const p of G.pairs) {
         p.o.getWorldQuaternion(q);
         d.copy(q).multiply(pq.copy(p.orq).invert()); // 기존 뼈대가 쉬는 자세에서 돈 만큼 (세상 기준)
@@ -892,8 +936,9 @@
         p.n.quaternion.copy(pq.invert().multiply(q));
         p.n.updateMatrixWorld(true);
       }
+      if (koW > 0.001 && G.bind) for (const n of ['LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm']) { const B = G.bind[n]; if (B) B.b.quaternion.slerp(B.q, koW * (/Fore/.test(n) ? 0.85 : 0.75)); }
       const L = this.oppLegs; if (L) {
-        const k = 0.22 + 0.04 * Math.sin((this.breath || 0));
+        const k = 0.22 + 0.04 * Math.sin((this.breath || 0)) + 0.22 * (G.drop || 0);
         // 발놀림: 움직이는 만큼 두 다리가 번갈아 앞뒤로 딛는다 (미끄러지듯 움직이지 않게)
         const ft = this.foot, sp = ft ? Math.min(1, Math.hypot(ft.vx, ft.vz) / 0.6) : 0;
         this.stepPh = (this.stepPh || 0) + sp * 0.016 * 11; this.stepA = (this.stepA || 0) + (sp - (this.stepA || 0)) * 0.15;
@@ -911,6 +956,11 @@
           L.rl.quaternion.copy(L.rl0).multiply(q.setFromEuler(e.set(1.6 * lift * (1 - sw) + 0.15, 0, 0)));
           G.model.rotation.y = (this.oppGlbYaw !== undefined ? this.oppGlbYaw : -Math.PI / 2) + 0.5 * lift * (0.4 + sw);
         } else G.model.rotation.y = this.oppGlbYaw !== undefined ? this.oppGlbYaw : -Math.PI / 2;
+        if (koW > 0.001) { const e2 = this.tmpE3 || (this.tmpE3 = new T.Euler());
+          L.lu.quaternion.slerp(q.copy(L.lu0).multiply(pq.setFromEuler(e2.set(-0.15, 0, 0.12))), koW);
+          L.ru.quaternion.slerp(q.copy(L.ru0).multiply(pq.setFromEuler(e2.set(-0.5, 0, -0.1))), koW);
+          L.ll.quaternion.slerp(q.copy(L.ll0).multiply(pq.setFromEuler(e2.set(0.25, 0, 0))), koW);
+          L.rl.quaternion.slerp(q.copy(L.rl0).multiply(pq.setFromEuler(e2.set(0.9, 0, 0))), koW); }
       }
     }
     // ---------- 1인칭 팔 모델 (P가 만든 arms.glb: 팔뚝 + 글러브 두 개) ----------
@@ -1594,7 +1644,7 @@
       this.world.updateMatrixWorld(true);
       this.camLocal.copy(cam.position);
       this.world.worldToLocal(this.camLocal);
-      if (this.punchOn !== false) { this.punchFrame(); this.kickFrame(); }
+      if (this.punchOn !== false) { this.punchFrame(); this.kickFrame(); this.cropLegTick(); }
       if (this.fxPool) for (const f of this.fxPool) { if (f.t >= 1) { f.m.visible = false; continue; } f.t += dt / 0.09; const sc = (0.08 + 0.2 * f.k) * (0.6 + 1.0 * f.t); f.m.scale.set(sc, sc, 1); f.m.material.opacity = Math.max(0, 1 - f.t) * (0.5 + 0.5 * f.k); }
       // 내 손과 발
       for (const key in this.me) {
