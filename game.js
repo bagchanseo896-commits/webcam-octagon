@@ -72,6 +72,8 @@
       };
       // 이동 방식: 'mix' = 주먹 연타로 압박 전진 + 고개 기울여 돌기 + 확실히 걸으면 천천히 이동 (Boxing Bob 참고), 'step' = 예전 실제 걸음 확대
       this.moveMode = 'mix';
+      this.fightStyle = 'press'; // 'press' 압박(붙어서 싸운다) / 'out' 아웃파이팅(긴 거리를 지킨다): 한 손을 머리 위로 들어 고른다
+      this.walkStep = false; // 실제 걸음으로 앞뒤 이동 (지금은 쓰지 않는다: 거리는 싸움 방식이 자동으로 맞춘다)
       this.mv = { X: 0, vx: 0, vz: 0, x: 0, z: 0, holdX: 0, holdZ: 0, sx: 0, sz: 0, close: 0, base: 0.86, throws: [] };
       this.combat.oppDist = 0.86;
       this.mapper.stepGain = 1;
@@ -593,6 +595,7 @@
     // ---------- 추적 프레임 처리 ----------
     onPose(lm, world, t, hands) {
       this.tNow = t; this.tAt = this.wall();
+      this.gestureTick(lm, world, t);
       const r = this.detector.update(lm, world, t);
       for (const e of r.events) {
         this.combat.noteStrike(e);
@@ -705,7 +708,7 @@
       E.set(S.x + ad.up[0] * m.L1, S.y + ad.up[1] * m.L1, S.z + ad.up[2] * m.L1);
       H.set(E.x + ad.fo[0] * m.L2, E.y + ad.fo[1] * m.L2, E.z + ad.fo[2] * m.L2);
       // 가드를 올려도 글러브가 화면 한가운데를 가리지 않게 한다: 눈앞 한가운데로 들어온 손은 아래·바깥으로 비켜 그린다 (1인칭 게임의 관례)
-      { const lim = -0.27, wide = 0.2;
+      { const lim = -0.17, wide = 0.25;
         if (H.y > lim) H.y = lim + (H.y - lim) * 0.25;
         if (sx * H.x < wide) H.x = sx * (wide - (wide - sx * H.x) * 0.25);
         if (H.z > -0.42) H.z = -0.42 + (H.z + 0.42) * 0.3; }
@@ -752,6 +755,7 @@
       const side = e.side, key = side === 'left' ? 'leftHand' : 'rightHand';
       if (e.type === 'start') {
         const l = o.limbs[key];
+        if (this.gst && this.gst.up[side]) return; // 싸움 방식을 고르려고 손을 드는 중
         if (this.startPunch(side, null, l && l.pos.y < -0.2 ? 'body' : 'head', e.power || 0.6, t)) this.pm[side].fwd = /[zr]/.test(e.why || ''); // 앞으로 뻗는 게 분명하면 종류가 정해지길 기다리지 않고 바로 맞힌다
         return;
       }
@@ -762,7 +766,7 @@
       }
       if (!p || p.done || p.settled) return;
       p.kind = e.kind; p.height = e.height; p.power = e.power; p.settled = true;
-      if (!p.done) p.out = e.kind === 'straight' ? 80 : 115;
+      if (!p.done) p.out = e.kind === 'straight' ? 95 : 125;
     }
     // 주먹 한 번을 시작한다. kind가 null이면 종류는 곧 정해진다(발동 판정). 같은 손이 이미 나가 있으면 무시한다
     startPunch(side, kind, height, power, t) {
@@ -772,41 +776,85 @@
       mv.X = Math.min(2.5, mv.X + 0.45);
       mv.throws = mv.throws.filter((x) => t - x < 1600); mv.throws.push(t);
       if (mv.throws.length >= 4) { mv.throws = []; this.foot.back = Math.max(this.foot.back, 0.2 + Math.random() * 0.15); } // 연타를 맞으면 상대가 물러난다
-      this.pm[side] = { t0: t, side, key: side === 'left' ? 'leftHand' : 'rightHand', kind: kind || 'straight', height, power, out: kind && kind !== 'straight' ? 115 : 80, hold: 0, settled: !!kind, done: false };
+      this.pm[side] = { t0: t, side, key: side === 'left' ? 'leftHand' : 'rightHand', kind: kind || 'straight', height, power, out: kind && kind !== 'straight' ? 125 : 95, hold: 0, settled: !!kind, done: false };
       this.swingSound && this.swingSound(side, power);
       return true;
     }
     // 섞은 이동: 연타 압박으로 들어가고, 고개를 옆으로 기울이고 있으면 옆으로 돌고, 앞뒤로 한 걸음 옮기면 게임에서도 한 걸음 간다.
     // 작은 상체 흔들림이나 카메라 거리 오차로는 위치가 바뀌지 않는다. 상대는 압박이 없으면 원래 거리로 돌아온다
+    // 싸움 방식 고르기: 왼손을 머리 위로 들면 아웃파이팅, 오른손을 머리 위로 들면 압박 (0.45초 유지)
+    setStyle(style, how) {
+      if (style !== 'press' && style !== 'out') return;
+      const changed = this.fightStyle !== style;
+      this.fightStyle = style;
+      if (this.ui.style) this.ui.style(style, changed, how);
+      if (changed) { try { const ac = this.initAudio(); if (ac) { this.burst(style === 'press' ? 520 : 880, 6, 0.12, 0.5, 'bandpass', ac.currentTime); } if (this.pre && this.pre.speak && this.coachOn !== false) this.pre.speak(style === 'press' ? '압박! 붙어!' : '거리 벌려, 길게 싸워', 'coach'); } catch (e) { /* 소리는 없어도 된다 */ } }
+    }
+    // 손동작(싸움 방식)과 고개 기울임(좌우로 돌기)을 화면 좌표에서 읽는다
+    gestureTick(lm, world, t) {
+      if (!lm || !world || !lm[16] || !world[16]) return;
+      const g = this.gst || (this.gst = { hold: { left: 0, right: 0 }, done: { left: false, right: false }, up: { left: false, right: false }, t, tilt: null });
+      const dt = Math.min(0.2, Math.max(0, (t - g.t) / 1000)); g.t = t;
+      const vis = (i) => (lm[i].visibility === undefined ? 1 : lm[i].visibility);
+      const A = (this.mapper && this.mapper.aspect) || 16 / 9;
+      // 고개 기울임: 두 귀를 잇는 선의 기울기. 손이 얼굴을 가리면 값이 튀므로 그때는 읽지 않는다
+      const le = lm[7], re = lm[8], n = lm[0];
+      const earW = Math.hypot(le.x - re.x, (le.y - re.y) / A);
+      let ok = vis(7) > 0.5 && vis(8) > 0.5 && le.x > re.x && earW > 0.01;
+      for (const wi of [15, 16]) if (Math.hypot(lm[wi].x - n.x, (lm[wi].y - n.y) / A) < earW * 1.3) ok = false;
+      g.tilt = ok ? -Math.atan2((le.y - re.y) / A, le.x - re.x) : null; // + = 내 오른쪽으로 기울임
+      // 한 손만 머리 위로 (코보다 22cm 넘게 위)
+      const up = { left: vis(15) > 0.5 && world[15].y < world[0].y - 0.22, right: vis(16) > 0.5 && world[16].y < world[0].y - 0.22 };
+      g.up = { left: vis(15) > 0.3 && world[15].y < world[0].y - 0.1, right: vis(16) > 0.3 && world[16].y < world[0].y - 0.1 }; // 손을 드는 중에는 주먹을 내보내지 않는다
+      const can = this.koT < 0 && !(this.pre && this.pre.active);
+      for (const sd of ['left', 'right']) {
+        const other = sd === 'left' ? 'right' : 'left';
+        g.hold[sd] = up[sd] && !up[other] ? g.hold[sd] + dt : 0;
+        if (!up[sd]) g.done[sd] = false;
+        if (can && g.hold[sd] > 0.45 && !g.done[sd]) { g.done[sd] = true; this.setStyle(sd === 'left' ? 'out' : 'press', 'hand'); }
+      }
+    }
     moveTick(dt, o) {
       const mv = this.mv, cl = (v, a, b) => Math.max(a, Math.min(b, v));
       mv.X *= Math.exp(-dt / 0.9);
       let vz = 0, vx = 0; // vz > 0 = 앞으로
       const fb = Math.max(0, this.foot ? this.foot.z : 0); // 상대가 맞고 물러난 만큼은 따라 들어갈 수 있다
-      if (mv.X > 0.8 && this.combat.oppDist + fb > 0.84) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
+      const out = this.fightStyle === 'out';
+      // 싸우는 거리: 압박은 바짝 붙고(상대가 물러나면 따라 들어간다), 아웃파이팅은 스트레이트만 닿는 긴 거리를 지킨다
+      const want = out ? mv.base + 0.16 : Math.max(0.78 - fb * 0.8, mv.base - 0.03 - fb);
+      if (!out && mv.X > 0.8 && this.combat.oppDist + fb > 0.84) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
+      { const dNow = this.combat.oppDist, e = dNow - want;
+        if (!out && e > 0.02) vz += Math.min(1.3, e * 4.5); // 압박: 내가 걸어 들어간다
+        if (out && e < -0.02) vz += Math.max(-1.3, e * 4.5); } // 아웃파이팅: 내가 빠진다
       // 걸음: 0.6초 안에 15cm 넘게 앞뒤로 옮기면 한 걸음(35cm)을 간다. 천천히 쏠리는 값(몸을 틀 때 생기는 거리 오차)은 무시한다
       const rz = o ? o.head.z : 0, now = this.tNow || 0;
       mv.zh = (mv.zh || []).filter((h) => now - h.t <= 600); mv.zh.push({ t: now, z: rz });
       const dzs = rz - mv.zh[0].z;
       const punching = ['left', 'right'].some((sd) => this.pm[sd]); // 주먹 칠 때 머리가 앞으로 쏠리는 건 걸음이 아니다
       // 한 걸음의 남은 움직임이 두 번째 걸음으로 세어지지 않게, 걸음 직후 0.9초 동안은 움직임을 다시 모으지 않는다
-      if (punching || now - (mv.lastStep || -1e9) < 900) mv.zh = [{ t: now, z: rz }];
+      if (!this.walkStep || punching || now - (mv.lastStep || -1e9) < 900) mv.zh = [{ t: now, z: rz }];
       if (!punching && Math.abs(dzs) > 0.15 && now - (mv.lastStep || -1e9) > 900) { mv.lastStep = now; mv.step = (mv.step || 0) - Math.sign(dzs) * 0.28; mv.zh = []; }
       if (mv.step) { const sv = Math.sign(mv.step) * Math.min(0.9, Math.abs(mv.step) * 4 + 0.2); vz += sv; mv.step -= sv * dt; if (Math.abs(mv.step) < 0.01) mv.step = 0; }
       // 옆으로 기울임은 평소 서 있는 자리(3초 평균)에서 벗어난 만큼만 본다: 한쪽에 치우쳐 서 있다고 계속 돌지 않는다
       const hxRaw = o ? o.head.x : 0;
       mv.hx0 = mv.hx0 === undefined ? hxRaw : mv.hx0 + (hxRaw - mv.hx0) * (1 - Math.exp(-dt / 3));
-      const hx = hxRaw - mv.hx0, sx = Math.abs(hx) > 0.13 ? Math.sign(hx) : 0;
+      const hx = hxRaw - mv.hx0;
+      // 고개를 기울이면 그쪽으로 돌아 나간다 (평소 기울기는 3초 평균으로 빼고, 주먹을 치는 동안은 읽지 않는다)
+      const tl = this.gst ? this.gst.tilt : null;
+      if (tl !== null && tl !== undefined) mv.tl0 = mv.tl0 === undefined ? tl : mv.tl0 + (tl - mv.tl0) * (1 - Math.exp(-dt / 3));
+      const tv = tl !== null && tl !== undefined && !punching ? tl - mv.tl0 : 0;
+      mv.tv = tv;
+      const sx = Math.abs(tv) > 0.3 ? Math.sign(tv) : Math.abs(hx) > 0.18 ? Math.sign(hx) : 0;
       mv.holdX = sx && sx === mv.sx ? mv.holdX + dt : 0; mv.sx = sx;
-      if (mv.holdX > 0.4) vx = sx * Math.min(1, (Math.abs(hx) - 0.1) * 6) * 0.9;
+      if (mv.holdX > 0.35) vx = sx * Math.min(1, Math.max((Math.abs(hx) - 0.15) * 6, (Math.abs(tv) - 0.22) * 5)) * 1.0;
       const k = 1 - Math.exp(-dt * 8);
       mv.vz += (vz - mv.vz) * k; mv.vx += (vx - mv.vx) * k;
       let d = this.combat.oppDist - mv.vz * dt;
       // 상대는 스스로 싸우는 거리를 지킨다: 내가 물러나거나 다가가도 0.5초쯤 뒤부터 다시 제 거리로 들어오거나 빠진다
       mv.still = Math.abs(vz) < 0.05 ? (mv.still || 0) + dt : 0;
-      if (mv.still > 0.5) d += (mv.base - d) * (1 - Math.exp(-dt / 0.7));
+      if (out ? d > want : mv.still > 0.5) d += (want - d) * (1 - Math.exp(-dt / (out ? 0.5 : 0.7))); // 아웃파이팅에서 멀어지면 상대가 따라 들어온다
       // 헛친 직후에는 거리가 빨리 좁혀진다 (헛친 주먹을 따라 들어간다): 다음 주먹은 닿는다
-      if (mv.rush > 0) { mv.rush -= dt; if (d > mv.base) d += (mv.base - d) * (1 - Math.exp(-dt / 0.22)); }
+      if (mv.rush > 0) { mv.rush -= dt; if (!out && d > want) d += (want - d) * (1 - Math.exp(-dt / 0.22)); }
       mv.close = d + fb < 0.8 ? mv.close + dt : 0;
       if (mv.close > 1.4) { mv.close = 0; this.foot.back = Math.max(this.foot.back, 0.3); } // 너무 붙으면 떨어진다
       this.combat.oppDist = cl(d, 0.78 - fb * 0.8, 1.3);
@@ -834,7 +882,7 @@
         const p = this.pm[side];
         if (!p) continue;
         const a = now - p.t0;
-        if (a > p.out + p.hold + 240) { this.pm[side] = null; continue; }
+        if (a > p.out + p.hold + 320) { this.pm[side] = null; continue; }
         if (p.done || a < p.out || (!p.settled && !p.fwd && a < 125)) continue;
         p.done = true; p.out = a; // 지금이 닿는 순간
         if (locker) { if (this.pre.padHit && this.pre.padHit(side, p.power, p.kind)) p.hold = 60; else { p.miss = true; p.hold = 0; } continue; } // 라커룸: 글러브가 닿는 순간 미트가 터진다
@@ -846,32 +894,43 @@
         const type = p.kind === 'hook' ? (p.height === 'body' ? 'body_hook' : 'hook') : p.kind === 'upper' ? 'uppercut'
           : (side === lead ? (p.height === 'body' ? 'body_jab' : 'jab') : (p.height === 'body' ? 'body_straight' : 'straight'));
         this.ui.move(`${SIDE[side]}손 ${root.MoveDetector.LABELS[type]}`); // 화면의 동작 이름은 실제로 나간 주먹과 같게
-        if (far > 1.12) { p.miss = true; p.hold = 0; this.lastMiss = { far, d: this.combat.oppDist, fz: this.foot.z, wz: this.world.position.z, cz: cp.z }; this.mv.X = Math.min(2.5, this.mv.X + 0.5); this.mv.rush = 0.8; this.mv.step = Math.max(0, this.mv.step || 0); if (this.ui.missed) this.ui.missed(); continue; } // 헛치면 그만큼 더 밀고 들어간다
+        if (far > (p.kind === 'hook' || p.kind === 'upper' ? 1.08 : 1.26)) { p.miss = true; // 훅·어퍼컷은 붙어야 닿고, 스트레이트는 긴 거리에서도 닿는다
+           p.hold = 50; this.lastMiss = { far, d: this.combat.oppDist, fz: this.foot.z, wz: this.world.position.z, cz: cp.z }; this.mv.X = Math.min(2.5, this.mv.X + 0.5); this.mv.rush = 0.8; this.mv.step = Math.max(0, this.mv.step || 0); if (this.ui.missed) this.ui.missed(); continue; } // 헛치면 그만큼 더 밀고 들어간다
         // 상대가 막았는지: 가드가 그 높이를 지키고 있으면 글러브에 걸린다
         const blocked = this.oppGuard && this.oppGuard.blocks(p, now);
         const dir = p.kind === 'hook' ? { x: -sx, y: 0.05, z: -0.35 } : p.kind === 'upper' ? { x: -sx * 0.15, y: 1, z: -0.4 } : { x: -sx * 0.45, y: 0.05, z: -1 };
-        if (blocked) { p.hold = 40; p.blocked = true; this.onBlock({ side, point: { x: tg.x, y: tg.y, z: tg.z }, power: p.power, dir, height: p.height, type }); continue; }
+        if (blocked) { p.hold = 80; p.blocked = true; this.onBlock({ side, point: { x: tg.x, y: tg.y, z: tg.z }, power: p.power, dir, height: p.height, type }); continue; }
         const mult = tg.zone.mult, base = { straight: 6, hook: 9, upper: 10 }[p.kind] || 6;
         const cnt = this.oppGuard ? this.oppGuard.bonus(p, now) : 1; // 가드가 열린 곳을 치면 더 아프다
         const damage = Math.max(1, Math.round(base * (0.45 + p.power * 0.8) * mult * cnt));
         this.combat.health = Math.max(0, this.combat.health - damage);
-        p.hold = 50 + 70 * Math.min(1, damage / 18);
+        p.hold = 80 + 80 * Math.min(1, damage / 18);
         this.onHit({ limb: p.key, side, arm: true, zone: tg.zone.name, zoneLabel: tg.zone.label, speed: 3 + p.power * 5, damage, point: { x: tg.x, y: tg.y, z: tg.z }, type, open: false, t: now, ko: this.combat.health <= 0, trig: true, dir, clean: cnt > 1 });
       }
     }
     // 그려질 글러브 위치: 추적 위치에서 목표로 빠르게 나가 닿고, 잠깐 붙었다가 돌아온다 (훅은 옆으로 돌고, 어퍼는 밑에서 올라온다)
     punchPos(side, pos) {
-      const p = this.pm[side];
+      const p = this.pm[side], RET = 320;
       if (!p) return pos;
       const a = this.poseNow() - p.t0;
-      let s;
+      let s, back = 0, q = 0; // back: 돌아오는 구간, q: 그 진행도
       if (!p.done) s = Math.pow(Math.min(1, a / Math.max(p.out, 125 * (p.settled ? 0 : 1), 1)), 1.4);
       else if (a < p.out + p.hold) s = 1;
-      else { const r = Math.min(1, (a - p.out - p.hold) / 240); s = 1 - r * r * (3 - 2 * r); }
+      else { q = Math.min(1, (a - p.out - p.hold) / RET); s = 1; back = 1; }
       s = Math.max(0, Math.min(1, s));
       const tg = this.punchTarget(p);
       if (p.blocked || (!p.done && !p.miss && this.oppGuard && this.koT < 0 && !(this.pre && this.pre.active) && this.oppGuard.blocks(p))) tg.z += 0.16; // 상대 글러브에 걸려 얼굴 앞에서 멈춘다
       const r = { x: pos.x + (tg.x - pos.x) * s, y: pos.y + (tg.y - pos.y) * s, z: pos.z + (Math.min(tg.z, pos.z) - pos.z) * s };
+      if (back) {
+        // 돌아올 때는 뻗은 자리에서 바로 추적 위치로 가지 않고, 먼저 턱 옆 가드 자리로 팔을 접어 당긴다 (실제 손이 아직 뻗어 있어도 팔이 접히는 게 보인다)
+        const sxg = side === 'left' ? -1 : 1, G = (this.tmpG || (this.tmpG = new this.T.Vector3())).set(sxg * 0.25, -0.18, -0.36);
+        this.camera.localToWorld(G);
+        const sm = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+        const k1 = sm(q / 0.7), k2 = sm((q - 0.6) / 0.4);
+        const bx = r.x + (G.x - r.x) * k1, by = r.y + (G.y - EYE - r.y) * k1, bz = r.z + (G.z - r.z) * k1;
+        r.x = bx + (pos.x - bx) * k2; r.y = by + (pos.y - by) * k2; r.z = bz + (pos.z - bz) * k2;
+        return r;
+      }
       const sx = side === 'left' ? -1 : 1, arc = Math.sin(s * Math.PI);
       if (p.kind === 'hook') r.x += sx * 0.2 * arc;
       if (p.kind === 'upper') r.y -= 0.16 * arc;
@@ -1112,7 +1171,7 @@
       // 시점은 눈보다 조금 뒤에 둔다: 얼굴 가까이 올린 글러브가 화면을 다 가리지 않게
       // 주먹을 낼 때 몸이 실려 시점이 살짝 앞으로 나간다
       let lunge = 0;
-      { const pn = this.poseNow(); for (const sd of ['left', 'right']) { const p = this.pm[sd]; if (p) { const a = (pn - p.t0) / (p.out + p.hold + 200); if (a >= 0 && a <= 1) lunge = Math.max(lunge, Math.sin(a * Math.PI) * 0.07); } } }
+      { const pn = this.poseNow(); for (const sd of ['left', 'right']) { const p = this.pm[sd]; if (p) { const a = (pn - p.t0) / (p.out + p.hold + 200); if (a >= 0 && a <= 1) lunge = Math.max(lunge, Math.sin(a * Math.PI) * 0.11); } } }
       this.lungeS = (this.lungeS || 0) + (lunge - (this.lungeS || 0)) * (1 - Math.exp(-dt * 30));
       cam.position.z += (hz + (this.armMode !== 'old' ? 0.02 : CAM_BACK) - cam.position.z) * camFollow;
       const lungeD = this.lungeS - (this.lungeP || 0); this.lungeP = this.lungeS; cam.position.z -= lungeD;
