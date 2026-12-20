@@ -804,6 +804,8 @@
       // 상대는 스스로 싸우는 거리를 지킨다: 내가 물러나거나 다가가도 0.5초쯤 뒤부터 다시 제 거리로 들어오거나 빠진다
       mv.still = Math.abs(vz) < 0.05 ? (mv.still || 0) + dt : 0;
       if (mv.still > 0.5) d += (mv.base - d) * (1 - Math.exp(-dt / 0.7));
+      // 헛친 직후에는 거리가 빨리 좁혀진다 (헛친 주먹을 따라 들어간다): 다음 주먹은 닿는다
+      if (mv.rush > 0) { mv.rush -= dt; if (d > mv.base) d += (mv.base - d) * (1 - Math.exp(-dt / 0.22)); }
       mv.close = d + fb < 0.8 ? mv.close + dt : 0;
       if (mv.close > 1.4) { mv.close = 0; this.foot.back = Math.max(this.foot.back, 0.3); } // 너무 붙으면 떨어진다
       this.combat.oppDist = cl(d, 0.78 - fb * 0.8, 1.3);
@@ -842,7 +844,7 @@
         const type = p.kind === 'hook' ? (p.height === 'body' ? 'body_hook' : 'hook') : p.kind === 'upper' ? 'uppercut'
           : (side === lead ? (p.height === 'body' ? 'body_jab' : 'jab') : (p.height === 'body' ? 'body_straight' : 'straight'));
         this.ui.move(`${SIDE[side]}손 ${root.MoveDetector.LABELS[type]}`); // 화면의 동작 이름은 실제로 나간 주먹과 같게
-        if (far > 1.05) { p.miss = true; p.hold = 0; this.lastMiss = { far, d: this.combat.oppDist, fz: this.foot.z, wz: this.world.position.z, cz: cp.z }; this.mv.X = Math.min(2.5, this.mv.X + 0.5); if (this.ui.missed) this.ui.missed(); continue; } // 헛치면 그만큼 더 밀고 들어간다
+        if (far > 1.05) { p.miss = true; p.hold = 0; this.lastMiss = { far, d: this.combat.oppDist, fz: this.foot.z, wz: this.world.position.z, cz: cp.z }; this.mv.X = Math.min(2.5, this.mv.X + 0.5); this.mv.rush = 0.8; this.mv.step = Math.max(0, this.mv.step || 0); if (this.ui.missed) this.ui.missed(); continue; } // 헛치면 그만큼 더 밀고 들어간다
         // 상대가 막았는지: 가드가 그 높이를 지키고 있으면 글러브에 걸린다
         const blocked = this.oppGuard && this.oppGuard.blocks(p, now);
         const dir = p.kind === 'hook' ? { x: -sx, y: 0.05, z: -0.35 } : p.kind === 'upper' ? { x: -sx * 0.15, y: 1, z: -0.4 } : { x: -sx * 0.45, y: 0.05, z: -1 };
