@@ -846,7 +846,7 @@
         const type = p.kind === 'hook' ? (p.height === 'body' ? 'body_hook' : 'hook') : p.kind === 'upper' ? 'uppercut'
           : (side === lead ? (p.height === 'body' ? 'body_jab' : 'jab') : (p.height === 'body' ? 'body_straight' : 'straight'));
         this.ui.move(`${SIDE[side]}손 ${root.MoveDetector.LABELS[type]}`); // 화면의 동작 이름은 실제로 나간 주먹과 같게
-        if (far > 1.05) { p.miss = true; p.hold = 0; this.lastMiss = { far, d: this.combat.oppDist, fz: this.foot.z, wz: this.world.position.z, cz: cp.z }; this.mv.X = Math.min(2.5, this.mv.X + 0.5); this.mv.rush = 0.8; this.mv.step = Math.max(0, this.mv.step || 0); if (this.ui.missed) this.ui.missed(); continue; } // 헛치면 그만큼 더 밀고 들어간다
+        if (far > 1.12) { p.miss = true; p.hold = 0; this.lastMiss = { far, d: this.combat.oppDist, fz: this.foot.z, wz: this.world.position.z, cz: cp.z }; this.mv.X = Math.min(2.5, this.mv.X + 0.5); this.mv.rush = 0.8; this.mv.step = Math.max(0, this.mv.step || 0); if (this.ui.missed) this.ui.missed(); continue; } // 헛치면 그만큼 더 밀고 들어간다
         // 상대가 막았는지: 가드가 그 높이를 지키고 있으면 글러브에 걸린다
         const blocked = this.oppGuard && this.oppGuard.blocks(p, now);
         const dir = p.kind === 'hook' ? { x: -sx, y: 0.05, z: -0.35 } : p.kind === 'upper' ? { x: -sx * 0.15, y: 1, z: -0.4 } : { x: -sx * 0.45, y: 0.05, z: -1 };
@@ -1101,7 +1101,7 @@
       const hx = o ? o.head.x : 0, hy = o ? (mixMove ? Math.max(-0.4, Math.min(0.12, o.head.y - (this.hy0 || 0))) : o.head.y) : 0; // 숙이는 깊이는 40cm까지만 (화면 밖으로 몸이 나가도 바닥까지 꺼지지 않게)
       // 섞은 이동에서는 몸을 숙이거나 젖힌 만큼만 시점이 움직이고, 실제 위치 이동은 moveTick이 맡는다
       // 서 있는 자리가 바뀌면 그 자리가 새 기준이 된다: 머리 앞뒤 값은 2.5초 평균에서 벗어난 만큼만 쓴다 (뒤로 물러선 채로 있어도 계속 멀리 있지 않게)
-      if (o && mixMove) this.hz0 = this.hz0 === undefined ? o.head.z : this.hz0 + (o.head.z - this.hz0) * (1 - Math.exp(-dt / 2.5));
+      if (o && mixMove) this.hz0 = this.hz0 === undefined ? o.head.z : this.hz0 + (o.head.z - this.hz0) * (1 - Math.exp(-dt / ((this.tNow || 0) - ((this.mv && this.mv.lastStep) || -1e9) < 900 ? 0.25 : 2.5))); // 걸음으로 센 움직임은 화면 앞뒤 쏠림에 또 더하지 않는다
       const hz = o ? (mixMove ? Math.max(-0.06, Math.min(0.25, o.head.z - (this.hz0 || 0))) : o.head.z) : 0;
       const camFollow = 1 - Math.exp(-dt * 12); // 시점은 손보다 차분하게 따라간다
       cam.position.x += (hx - cam.position.x) * camFollow;
