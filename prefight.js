@@ -406,8 +406,9 @@
           const play = (it) => {
             const a = new Audio('voice/' + it.f); a.volume = it.who === 'ann' ? 1 : 0.95; vs.cur = a; vs.who = it.who;
             const next = () => { if (vs.cur !== a) return; vs.cur = null; const n = vs.q.shift(); if (n) play(n); };
-            a.onended = next; a.onerror = () => { next(); };
-            const pr = a.play(); if (pr && pr.catch) pr.catch(() => { next(); this.speakTTS(it.text, it.who); });
+            let fell = false; const fall = () => { if (fell) return; fell = true; next(); this.speakTTS(it.text, it.who); }; // 파일이 없거나 재생이 막히면 브라우저 음성으로
+            a.onended = next; a.onerror = fall;
+            const pr = a.play(); if (pr && pr.catch) pr.catch(fall);
           };
           if (who === 'ann' && vs.cur && vs.who === 'ann') { vs.q.push({ f, who, text }); return; }
           if (vs.cur) { try { vs.cur.pause(); } catch (e) { /* */ } vs.cur = null; vs.q.length = 0; }
