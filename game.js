@@ -718,7 +718,14 @@
       { const lim = -0.17, wide = 0.25;
         if (H.y > lim) H.y = lim + (H.y - lim) * 0.25;
         if (sx * H.x < wide) H.x = sx * (wide - (wide - sx * H.x) * 0.25);
-        if (H.z > -0.42) H.z = -0.42 + (H.z + 0.42) * 0.3; }
+        if (H.z > -0.42) H.z = -0.42 + (H.z + 0.42) * 0.3;
+        // 주먹이 나가지 않는 동안에는 글러브가 늘 화면 아래 양옆(가드 자리)에 크게 보이게 한다: 손을 내리거나 앞으로 뻗고 있어도 멀리 작게 떠 있지 않는다.
+        // 그래야 주먹을 낼 때 '가까이 있던 글러브가 뻗어 나갔다가 접혀 돌아오는' 움직임이 뚜렷하다
+        if (this.guardBox !== false) {
+          if (H.z < -0.47) H.z = -0.47 + (H.z + 0.47) * 0.2;
+          if (H.y < -0.265) H.y = -0.265 + (H.y + 0.265) * 0.2;
+          if (sx * H.x > 0.36) H.x = sx * (0.36 + (sx * H.x - 0.36) * 0.3);
+        } }
       cam.localToWorld(S); cam.localToWorld(E); cam.localToWorld(H);
       const pm = this.punchOn !== false && this.pm[l.side];
       {
