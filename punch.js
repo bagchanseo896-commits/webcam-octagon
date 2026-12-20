@@ -55,8 +55,11 @@
       const out = [];
       if (!lm || !world) return out;
       const w = this.cfg;
+      const gap = this.lastT ? t - this.lastT : 0;
       const r = this.lastT ? Math.min(100, Math.max(1, t - this.lastT)) : 33;
       this.lastT = t;
+      // 추적이 잠깐 멈췄다 돌아오면(0.26초 넘게 빈 뒤) 그 사이 움직임이 한 프레임에 몰려 주먹으로 잘못 읽힌다: 속도 기록을 새로 시작한다
+      if (gap > 260) for (const sd of ['left', 'right']) { const u = this.hands[sd]; u.dz = null; u.history = []; u.bh = []; u.fastT = -1e9; }
       const vis = (i) => (lm[i].visibility === undefined ? 1 : lm[i].visibility);
       if (vis(SH.left) < 0.5 || vis(SH.right) < 0.5) return out;
       const sw = Math.hypot(lm[SH.left].x - lm[SH.right].x, lm[SH.left].y - lm[SH.right].y) || 0.1;
