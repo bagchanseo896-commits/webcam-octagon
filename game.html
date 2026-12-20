@@ -269,8 +269,8 @@
   };
 
   const game = new FightGame(THREE, $('view'), ui, fx);
-  // 상대 선수 모델 (주소에 #oppglb 가 있을 때만: 아직 시험 중)
-  if (/oppglb/.test(location.hash) || localStorage.getItem('pfcOppGlb') === '1') import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load('fighter.glb', (g) => { try { game.setOppModel(g); } catch (e) { console.warn('선수 모델', e); } }, undefined, (e) => console.warn('선수 모델을 못 불러왔어요', e))).catch((e) => console.warn(e));
+  // 상대 선수 모델 (fighter.glb). 주소에 #oldopp 를 붙이면 예전 몸으로 돌아간다
+  if (!/oldopp/.test(location.hash)) import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load('fighter.glb', (g) => { try { game.setOppModel(g); } catch (e) { console.warn('선수 모델', e); } }, undefined, (e) => console.warn('선수 모델을 못 불러왔어요', e))).catch((e) => console.warn(e));
   // P가 만든 1인칭 팔 모델 (팔뚝 + 글러브). 못 불러오면 기존 팔을 그대로 쓴다
   import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load('arms.glb', (g) => { try { game.setArmModel(g); } catch (e) { console.warn('팔 모델', e); } }, undefined, (e) => console.warn('팔 모델을 못 불러왔어요', e))).catch((e) => console.warn(e));
   window.game = game;
