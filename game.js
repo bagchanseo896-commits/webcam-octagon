@@ -789,8 +789,9 @@
       mv.zh = (mv.zh || []).filter((h) => now - h.t <= 600); mv.zh.push({ t: now, z: rz });
       const dzs = rz - mv.zh[0].z;
       const punching = ['left', 'right'].some((sd) => this.pm[sd]); // 주먹 칠 때 머리가 앞으로 쏠리는 건 걸음이 아니다
-      if (punching) mv.zh = [{ t: now, z: rz }];
-      if (!punching && Math.abs(dzs) > 0.15 && now - (mv.lastStep || -1e9) > 700) { mv.lastStep = now; mv.step = (mv.step || 0) - Math.sign(dzs) * 0.28; mv.zh = []; }
+      // 한 걸음의 남은 움직임이 두 번째 걸음으로 세어지지 않게, 걸음 직후 0.9초 동안은 움직임을 다시 모으지 않는다
+      if (punching || now - (mv.lastStep || -1e9) < 900) mv.zh = [{ t: now, z: rz }];
+      if (!punching && Math.abs(dzs) > 0.15 && now - (mv.lastStep || -1e9) > 900) { mv.lastStep = now; mv.step = (mv.step || 0) - Math.sign(dzs) * 0.28; mv.zh = []; }
       if (mv.step) { const sv = Math.sign(mv.step) * Math.min(0.9, Math.abs(mv.step) * 4 + 0.2); vz += sv; mv.step -= sv * dt; if (Math.abs(mv.step) < 0.01) mv.step = 0; }
       // 옆으로 기울임은 평소 서 있는 자리(3초 평균)에서 벗어난 만큼만 본다: 한쪽에 치우쳐 서 있다고 계속 돌지 않는다
       const hxRaw = o ? o.head.x : 0;
