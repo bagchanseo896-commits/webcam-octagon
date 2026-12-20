@@ -842,11 +842,15 @@
       }
       const L = this.oppLegs; if (L) {
         const k = 0.22 + 0.04 * Math.sin((this.breath || 0));
+        // 발놀림: 움직이는 만큼 두 다리가 번갈아 앞뒤로 딛는다 (미끄러지듯 움직이지 않게)
+        const ft = this.foot, sp = ft ? Math.min(1, Math.hypot(ft.vx, ft.vz) / 0.6) : 0;
+        this.stepPh = (this.stepPh || 0) + sp * 0.016 * 11; this.stepA = (this.stepA || 0) + (sp - (this.stepA || 0)) * 0.15;
+        const sw = Math.sin(this.stepPh) * 0.32 * this.stepA, lift = Math.max(0, Math.cos(this.stepPh)) * 0.35 * this.stepA, lift2 = Math.max(0, -Math.cos(this.stepPh)) * 0.35 * this.stepA;
         const e = this.tmpE2 || (this.tmpE2 = new T.Euler());
-        L.lu.quaternion.copy(L.lu0).multiply(q.setFromEuler(e.set(-0.25 - k, 0, 0.06)));
-        L.ll.quaternion.copy(L.ll0).multiply(q.setFromEuler(e.set(0.45 + k, 0, 0)));
-        L.ru.quaternion.copy(L.ru0).multiply(q.setFromEuler(e.set(0.18 - k * 0.5, 0, -0.06)));
-        L.rl.quaternion.copy(L.rl0).multiply(q.setFromEuler(e.set(0.4 + k, 0, 0)));
+        L.lu.quaternion.copy(L.lu0).multiply(q.setFromEuler(e.set(-0.25 - k - sw - lift * 0.5, 0, 0.06)));
+        L.ll.quaternion.copy(L.ll0).multiply(q.setFromEuler(e.set(0.45 + k + lift, 0, 0)));
+        L.ru.quaternion.copy(L.ru0).multiply(q.setFromEuler(e.set(0.18 - k * 0.5 + sw - lift2 * 0.5, 0, -0.06)));
+        L.rl.quaternion.copy(L.rl0).multiply(q.setFromEuler(e.set(0.4 + k + lift2, 0, 0)));
         // 오른발 미들킥: 예비 동작에서 무릎을 들고, 차면서 정강이를 옆으로 휘둘러 내 옆구리로 넣는다
         const ai = this.ai;
         if (ai && ai.kind === 'kick' && ai.w > 0.01) {
