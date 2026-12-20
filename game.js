@@ -59,9 +59,9 @@
             // 가만히 있어도 가끔 스스로 가드를 바꾼다 (읽고 빈 곳을 치게)
             if (this.mode === 'mid' && !this.pend && now > this.next) { if (this.next) this.set(Math.random() < 0.6 ? 'high' : 'low', now, 1800 + Math.random() * 1200, 0); else this.next = now + 3000; }
           }
-          const k = 1 - Math.exp(-dt * 9);
-          this.h += ((this.mode === 'high' ? 1 : 0) - this.h) * k;
-          this.l += ((this.mode === 'low' ? 1 : 0) - this.l) * k;
+          const hu = G.hurt || 0, k = 1 - Math.exp(-dt * (9 - 5 * hu)); // 지치면 가드가 느려지고 다 올라오지 못한다
+          this.h += ((this.mode === 'high' ? 1 - 0.3 * hu : 0) - this.h) * k;
+          this.l += ((this.mode === 'low' ? 1 - 0.3 * hu : 0) - this.l) * k;
         },
       };
       // 이동 방식: 'mix' = 주먹 연타로 압박 전진 + 고개 기울여 돌기 + 확실히 걸으면 천천히 이동 (Boxing Bob 참고), 'step' = 예전 실제 걸음 확대
@@ -589,7 +589,8 @@
       for (const e of r.events) {
         this.combat.noteStrike(e);
         this.renameHit(e);
-        this.ui.move(`${SIDE[e.side]}${e.type === 'knee' ? '무릎' : e.type === 'elbow' ? '팔꿈치' : e.type.endsWith('kick') ? '발' : '손'} ${root.MoveDetector.LABELS[e.type]}`);
+        const armEv = !/kick|knee|elbow/.test(e.type);
+        if (!(armEv && this.punchOn !== false)) this.ui.move(`${SIDE[e.side]}${e.type === 'knee' ? '무릎' : e.type === 'elbow' ? '팔꿈치' : e.type.endsWith('kick') ? '발' : '손'} ${root.MoveDetector.LABELS[e.type]}`);
       }
       this.ui.states(r.state);
       const o = this.mapper.update(lm, world, t, hands);
@@ -748,7 +749,8 @@
       const mv = this.mv, cl = (v, a, b) => Math.max(a, Math.min(b, v));
       mv.X *= Math.exp(-dt / 0.9);
       let vz = 0, vx = 0; // vz > 0 = 앞으로
-      if (mv.X > 0.8 && this.combat.oppDist > 0.72) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
+      const fb = Math.max(0, this.foot ? this.foot.z : 0); // 상대가 맞고 물러난 만큼은 따라 들어갈 수 있다
+      if (mv.X > 0.8 && this.combat.oppDist + fb > 0.72) vz += Math.min(1, (mv.X - 0.8) * 1.4) * 1.1;
       // 걸음: 0.6초 안에 15cm 넘게 앞뒤로 옮기면 한 걸음(35cm)을 간다. 천천히 쏠리는 값(몸을 틀 때 생기는 거리 오차)은 무시한다
       const rz = o ? o.head.z : 0, now = this.tNow || 0;
       mv.zh = (mv.zh || []).filter((h) => now - h.t <= 600); mv.zh.push({ t: now, z: rz });
@@ -769,9 +771,9 @@
       // 상대는 스스로 싸우는 거리를 지킨다: 내가 물러나거나 다가가도 0.5초쯤 뒤부터 다시 제 거리로 들어오거나 빠진다
       mv.still = Math.abs(vz) < 0.05 ? (mv.still || 0) + dt : 0;
       if (mv.still > 0.5) d += (mv.base - d) * (1 - Math.exp(-dt / 0.7));
-      mv.close = d < 0.71 ? mv.close + dt : 0;
+      mv.close = d + fb < 0.71 ? mv.close + dt : 0;
       if (mv.close > 1.4) { mv.close = 0; this.foot.back = Math.max(this.foot.back, 0.3); } // 너무 붙으면 떨어진다
-      this.combat.oppDist = cl(d, 0.68, 1.3);
+      this.combat.oppDist = cl(d, 0.68 - fb * 0.8, 1.3);
       mv.z = cl(mv.z + mv.vz * dt, -2, 2);
       mv.x = cl(mv.x + mv.vx * dt, -2.2, 2.2);
     }
@@ -802,11 +804,12 @@
         const sx = side === 'left' ? -1 : 1;
         // 사거리: 팔이 닿는 거리 밖이면 헛친다 (글러브가 상대 앞에서 멈추는 게 보인다)
         const cp = this.camera.position, far = Math.hypot(tg.x - cp.x, tg.y + EYE - cp.y, tg.z - cp.z);
-        if (far > 0.98) { p.miss = true; p.hold = 0; if (this.ui.missed) this.ui.missed(); continue; }
-        // 상대가 막았는지: 가드가 그 높이를 지키고 있으면 글러브에 걸린다
-        const blocked = this.oppGuard && this.oppGuard.blocks(p, now);
         const type = p.kind === 'hook' ? (p.height === 'body' ? 'body_hook' : 'hook') : p.kind === 'upper' ? 'uppercut'
           : (side === lead ? (p.height === 'body' ? 'body_jab' : 'jab') : (p.height === 'body' ? 'body_straight' : 'straight'));
+        this.ui.move(`${SIDE[side]}손 ${root.MoveDetector.LABELS[type]}`); // 화면의 동작 이름은 실제로 나간 주먹과 같게
+        if (far > 1.05) { p.miss = true; p.hold = 0; this.lastMiss = { far, d: this.combat.oppDist, fz: this.foot.z, wz: this.world.position.z, cz: cp.z }; this.mv.X = Math.min(2.5, this.mv.X + 0.5); if (this.ui.missed) this.ui.missed(); continue; } // 헛치면 그만큼 더 밀고 들어간다
+        // 상대가 막았는지: 가드가 그 높이를 지키고 있으면 글러브에 걸린다
+        const blocked = this.oppGuard && this.oppGuard.blocks(p, now);
         const dir = p.kind === 'hook' ? { x: -sx, y: 0.05, z: -0.35 } : p.kind === 'upper' ? { x: -sx * 0.15, y: 1, z: -0.4 } : { x: -sx * 0.45, y: 0.05, z: -1 };
         if (blocked) { p.hold = 40; p.blocked = true; this.onBlock({ side, point: { x: tg.x, y: tg.y, z: tg.z }, power: p.power, dir, height: p.height, type }); continue; }
         const mult = tg.zone.mult, base = { straight: 6, hook: 9, upper: 10 }[p.kind] || 6;
@@ -894,7 +897,13 @@
       // 제대로 들어간 강한 타격은 상대를 휘청이게 한다 (물러나고, 고개가 흔들리고, 발이 느려진다)
       const light = h.damage <= 3;
       if (light) k *= 0.25;
-      if (h.damage >= 15 && h.zone !== 'leg') this.dazeT = Math.max(this.dazeT || 0, 1.2 + 1.6 * Math.min(1, (h.damage - 15) / 12));
+      // 연타: 1.1초 안에 이어서 맞으면 상대가 점점 더 크게 흔들리고 뒤로 밀린다
+      const nowH = this.wall(), cb = this.combo || (this.combo = { n: 0, t: -1e9 });
+      cb.n = !light && nowH - cb.t < 1100 ? cb.n + 1 : light ? cb.n : 1; if (!light) cb.t = nowH;
+      const ck = 1 + 0.22 * Math.min(3, Math.max(0, cb.n - 1));
+      k = Math.min(1.25, k * ck);
+      if (part === 'head' && !light) this.bruise = Math.min(1, (this.bruise || 0) + h.damage / 90);
+      if ((h.damage >= 15 || (cb.n >= 3 && h.damage >= 7)) && h.zone !== 'leg') this.dazeT = Math.max(this.dazeT || 0, 1.2 + 1.6 * Math.min(1, (h.damage - 15) / 12));
       // 맞은 방향으로 밀린다: 옆에서 들어온 주먹은 고개가 돌아가고, 정면으로 들어온 주먹은 뒤로 젖혀진다
       const lp = this.targets && this.targets.limbs[h.limb];
       const vx = h.dir ? h.dir.x : lp && lp.vel ? lp.vel.x : 0, vy = h.dir ? h.dir.y : lp && lp.vel ? lp.vel.y : 0, vz = h.dir ? h.dir.z : lp && lp.vel ? lp.vel.z : -1;
@@ -922,7 +931,7 @@
         this.ui.ko(true);
         this.cheer(1);
         if (this.pre) this.pre.onKO();
-      } else if (k > 0.6) { this.cheer(k * 0.6); if (this.pre) this.pre.flashBurst(30 * k); }
+      } else if (k > 0.6) { this.cheer(Math.min(1, k * 0.6 + (cb.n >= 3 ? 0.25 : 0))); if (this.pre) this.pre.flashBurst(30 * k); }
       this.ui.stats(st);
     }
 
@@ -1228,7 +1237,7 @@
         }
         if (m.hand) {
           const f = l.fingers;
-          const fistOn = !f || (l.fist !== undefined && l.fist > 0.6) || !!(this.punchOn !== false && this.pm[l.side]); // 주먹을 쥐었거나 손가락을 못 잡으면 주먹 쥔 글러브로 보여 준다
+          const fistOn = !f || l.fist === undefined || l.fist > 0.2 || !!(this.punchOn !== false && this.pm[l.side]); // 주먹을 쥐었거나 손가락을 못 잡으면 주먹 쥔 글러브로 보여 준다
           m.hand.g.visible = !fistOn;
           m.end.visible = fistOn;
           if (f && !fistOn) {
@@ -1285,7 +1294,7 @@
       // 걸음: 목표 자리로 부드럽게 가되 사람 걸음 빠르기(약 0.9m/s)를 넘지 않는다
       ft.vx += ((gx - ft.x) * 26 - ft.vx * 9) * adt;
       ft.vz += ((gz - ft.z) * 26 - ft.vz * 9) * adt;
-      const fsp = Math.hypot(ft.vx, ft.vz), fmax = (dazed ? 0.55 : 0.9) + ft.back * 4;
+      const fsp = Math.hypot(ft.vx, ft.vz), fmax = (dazed ? 0.55 : 0.9 - 0.3 * (this.hurt || 0)) + ft.back * 4;
       if (fsp > fmax) { ft.vx *= fmax / fsp; ft.vz *= fmax / fsp; }
       ft.x += ft.vx * adt; ft.z += ft.vz * adt;
       ft.lean += (ft.vx * 0.09 - ft.lean) * Math.min(1, adt * 8);
@@ -1307,12 +1316,13 @@
         r.x += r.vx * adt;
         r.y += r.vy * adt;
         rig.flash[part] = Math.max(0, rig.flash[part] - dt * 4);
-        this.flashMats[part].emissive.setRGB(rig.flash[part] * 0.5, rig.flash[part] * 0.06, rig.flash[part] * 0.04);
+        const fl = rig.flash[part] + (part === 'head' ? (this.bruise || 0) * 0.16 : 0); // 맞을수록 얼굴이 붉게 달아오른다
+        this.flashMats[part].emissive.setRGB(fl * 0.5, fl * 0.06, fl * 0.04);
       }
       if (preOn) {
         this.pre.placeOpp(opp, tt, adt);
       } else if (this.koT >= 0) {
-        this.koT += dt;
+        this.koT += dt * (this.koT < 0.45 ? 0.5 : 1); // 쓰러지는 첫 순간은 느리게 보인다
         // 무릎이 먼저 풀리고(0.25초) 뒤로 쓰러져 바닥에서 한 번 튄다. 끝 무렵 천천히 일어난다.
         const T = this.koT, KO_LEN = 7.5;
         const kn = Math.min(1, T / 0.25), fall = Math.min(1, Math.max(0, (T - 0.12) / 0.6));
@@ -1322,7 +1332,7 @@
         opp.position.y = (0.12 * fall - 0.22 * kn * (1 - fall)) * (1 - up);
         opp.position.z = oz - 0.35 * fall * (1 - up);
         if (this.koT > KO_LEN) {
-          this.koT = -1;
+          this.koT = -1; this.bruise = 0;
           this.combat.health = this.combat.maxHealth;
           opp.rotation.x = 0;
           opp.position.y = 0;
@@ -1343,12 +1353,13 @@
         const og = this.oppGuard, ob = this.oppBones;
         og.tick(adt, this.poseNow(), this.koT < 0 && this.calT < 0);
         const dzg = Math.min(1, (this.dazeT || 0) / 0.6); // 휘청이면 손이 풀려 내려온다
-        const ay = -0.36 * og.h, fx = -0.22 * og.h + 0.5 * og.l + 0.45 * dzg, fz = 0.36 * og.l, ax = 0.1 * og.l + 0.25 * dzg;
-        ob.armL.rotation.set(ax, ay, 0); ob.armR.rotation.set(ax, -ay, 0);
-        ob.foreL.rotation.set(fx, 0, fz); ob.foreR.rotation.set(fx, 0, -fz);
+        const ay = -0.36 * og.h + 0.3 * og.l, fx = -0.22 * og.h - 0.3 * og.l + 0.3 * dzg, fz = 0.5 * og.l, ax = 0.6 * og.l + 0.5 * dzg, az = 0; // 내린 가드: 팔뚝을 명치 앞에 포갠다
+        const q = this.poseTest; // 자세 시험용: [ax, ay, az, fx, fy, fz]
+        if (q && q.length) { ob.armL.rotation.set(q[0], q[1], q[2]); ob.armR.rotation.set(q[0], -q[1], -q[2]); ob.foreL.rotation.set(q[3], q[4], q[5]); ob.foreR.rotation.set(q[3], -q[4], -q[5]); }
+        else { ob.armL.rotation.set(ax, ay, az); ob.armR.rotation.set(ax, -ay, -az); ob.foreL.rotation.set(fx, 0, fz); ob.foreR.rotation.set(fx, 0, -fz); }
       }
       // 숨쉬기: 가슴이 부풀었다 꺼지고 어깨가 살짝 오르내린다 (맞은 직후에는 숨이 가빠진다)
-      this.breath = (this.breath || 0) + adt * (1.5 + Math.min(2.5, (Math.abs(rig.body.vx) + Math.abs(rig.body.vy)) * 2));
+      this.breath = (this.breath || 0) + adt * (1.5 + 2.2 * (this.hurt || 0) + Math.min(2.5, (Math.abs(rig.body.vx) + Math.abs(rig.body.vy)) * 2));
       const br = Math.sin(this.breath);
       this.oppUpper.scale.set(1 + 0.006 * br, 1 + 0.004 * br, 1 + 0.022 * br);
       this.oppUpper.rotation.set(-rig.body.y * 0.45 - 0.006 * br, 0, -rig.body.x * 0.35);
@@ -1362,7 +1373,10 @@
       this.oppHead.rotation.set(-rig.head.y * 1.0, rig.head.x * 1.1, -rig.head.x * 0.6);
       this.oppHead.position.x = rig.head.x * 0.1;
       // 머리는 가만히 있지 않고 조금씩 움직인다 (맞히기 쉬운 고정 표적이 되지 않게, 그러나 과하지 않게)
-      const dz2 = Math.min(1, (this.dazeT || 0) / 0.8); // 휘청임: 상체와 고개가 크게 흔들린다
+      // 체력이 3분의 1 아래로 떨어지면 계속 비틀거린다 (다리가 풀리고 고개가 처진다)
+      const hurt = this.koT >= 0 ? 0 : Math.max(0, Math.min(1, (0.36 - this.combat.health / this.combat.maxHealth) / 0.2));
+      this.hurt = hurt;
+      const dz2 = Math.max(hurt * 0.45, Math.min(1, (this.dazeT || 0) / 0.8)); // 휘청임: 상체와 고개가 크게 흔들린다
       const hsx = this.koT >= 0 ? 0 : Math.sin(tt * 1.3) * 0.02 + Math.sin(tt * 0.47 + 1) * 0.025 + dz2 * Math.sin(tt * 3.1) * 0.07;
       this.oppHead.rotation.x += dz2 * (0.22 + 0.08 * Math.sin(tt * 2.3));
       this.oppHead.rotation.z += dz2 * 0.18 * Math.sin(tt * 2.7);

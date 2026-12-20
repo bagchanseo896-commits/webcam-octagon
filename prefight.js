@@ -852,6 +852,7 @@
       }
       c.cheered = false;
       if (g.calT >= 0) { c.idle = t; c.low = 0; return; }
+      if ((g.hurt || 0) < 0.05) c.fin = false;
       const L = limbs.leftHand, R = limbs.rightHand;
       if (!L || !R || !L.visible || !R.visible) return;
       const fast = (L.speed || 0) > 2.5 || (R.speed || 0) > 2.5;
@@ -865,7 +866,8 @@
       if (g.oppGuard && g.oppGuard.mode === 'mid') c.tip = null;
       if (t < c.say) return;
       let line = null;
-      if (c.streak.length >= 3) { line = ['좋아, 그거야!', '계속 몰아붙여!', '좋아, 연타!'][Math.floor(t / 1000) % 3]; c.streak.length = 0; }
+      if ((g.hurt || 0) > 0.5 && !c.fin) { line = ['비틀거린다, 끝내!', '지금이야, 몰아쳐!'][Math.floor(t / 1000) % 2]; c.fin = true; this.crowd && this.crowd(0.12, 2500, 0.4); }
+      else if (c.streak.length >= 3) { line = ['좋아, 그거야!', '계속 몰아붙여!', '좋아, 연타!'][Math.floor(t / 1000) % 3]; c.streak.length = 0; }
       else if (g.oppGuard && g.oppGuard.mode === 'high' && g.oppGuard.h > 0.7 && c.tip !== 'high') { line = ['얼굴 막았다, 몸통 쳐!', '가드 올렸어, 보디!'][Math.floor(t / 1000) % 2]; c.tip = 'high'; }
       else if (g.oppGuard && g.oppGuard.mode === 'low' && g.oppGuard.l > 0.7 && c.tip !== 'low') { line = ['손 내렸다, 얼굴!', '얼굴 비었어, 쳐!'][Math.floor(t / 1000) % 2]; c.tip = 'low'; }
       else if (t - c.idle > 7000) line = ['잽 던져! 거리 재!', '먼저 쳐! 잽!', '움직여, 머리 흔들고!'][Math.floor(t / 1000) % 3];

@@ -29,7 +29,7 @@
       this.sweep = opts.sweep === undefined ? true : opts.sweep;
       this.pending = {};
       this.late = []; // 최근 0.2초 동안 이만큼은 움직였어야 타격 (m)
-      this.maxHealth = 100;
+      this.maxHealth = 140;
       this.reset();
     }
 

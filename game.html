@@ -172,6 +172,14 @@
       document.body.appendChild(el);
       setTimeout(() => el.remove(), 700);
     },
+    missed: () => {
+      const el = document.createElement('div');
+      el.className = 'float blocked';
+      el.style.left = '50%'; el.style.top = '38%';
+      el.textContent = '안 닿음 · 더 붙어';
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 700);
+    },
     reach: (l, r, d, src) => {
       const cm = (v) => (v === undefined || v === null ? '-' : Math.round(v * 100));
       $('pReach').textContent = `뻗은 거리 왼 ${cm(l)} / 오 ${cm(r)}cm`;
