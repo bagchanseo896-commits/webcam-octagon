@@ -32,7 +32,7 @@
         reach: num('PT_REACH', 0.45),  // 최소 뻗은 비율 (이것의 0.6배)
         out: num('PT_OUT', 0.31),       // 평소보다 이만큼 더 뻗어야 한다
         back: 0.3,                     // 뻗었던 거리의 30% 이상 거두면 재장전
-        latch: num('PT_LATCH', 100), mildR: num('PT_MR', 0), mildO: num('PT_MO', 5), gateW: num('PT_GW', 0.42), gateU: num('PT_GU', 0.31), cooldown: 170, other: 160, body: 0.25, rise: num('PT_RISE', 8.6), bothUp: num('PT_BU', 0.3), hang: num('PT_HANG', 0.8), limbVis: 0.12, edge: 0.1, steady: 3,
+        latch: num('PT_LATCH', 100), mildR: num('PT_MR', 0), mildO: num('PT_MO', 5), gateW: num('PT_GW', 0.42), gateU: num('PT_GU', 0.31), cooldown: 170, other: 160, body: 0.25, rise: num('PT_RISE', 8.6), bothUp: num('PT_BU', 0.3), hang: num('PT_HANG', 0.8), upBent: num('PT_UB', 0.86), hookSw: num('PT_HS', 6), hookY: num('PT_HY', 0.6), riseCancel: num('PT_RC', 0.6), limbVis: 0.12, edge: 0.1, steady: 3,
       }, opts);
       this.reset();
     }
@@ -89,6 +89,9 @@
           const sp2 = (Math.hypot(sx - h0.x, sy - h0.y) / dt0) * 1000 / sw;
           const vy2 = ((sy - h0.y) / dt0) * 1000 / sw;
           const swing = sp2 > w.swing && vy2 < sp2 * 0.6 && b > u.reach + 0.01;
+          // 훅: 팔을 굽힌 채 옆에서 안쪽으로 빠르게 돈다. 팔이 펴지지 않아 뻗은 비율로는 잡히지 않으므로 화면에서 안쪽으로 도는 빠르기로 잡는다
+          const vx2 = ((sx - h0.x) / dt0) * 1000 / sw, inw = side === 'left' ? -vx2 : vx2;
+          const hookSw = w.hookSw > 0 && inw > w.hookSw && Math.abs(vy2) < inw * 0.8 && (sy - cy) / sw < w.hookY;
           // 느긋하게 뻗는 주먹: 어느 한 단서도 크지 않지만 팔꿈치가 펴지면서 뻗은 비율이 같이 늘어난다
           const mild = w.mildR > 0 && u.vr > w.mildR && u.vopen > w.mildO;
           const fast = u.vz > w.speed || (u.vopen > w.open && u.vz > w.speed * 0.35) || swing || u.vr > w.extend || mild;
@@ -109,10 +112,10 @@
           if (u.sig) { u.sig.gw = (h.z - m.z) / armLen; u.sig.gu = (h.z - g.z) / (dist3(h, g) || 0.28); u.sig.need = this.need(u); u.sig.fast = fast; u.sig.other = otherJust; u.sig.glitch = glitch; u.sig.steady = u.steady; }
           const hang = (m.y - h.y) / armLen > w.hang; // 팔이 아래로 늘어져 있으면 주먹이 아니다 (깊이 추정이 튀어도 걸러진다)
           if (u.armed && !u.pending && !otherJust && fwdOk && !hang && u.steady >= w.steady && !glitch &&
-              ((fastL && b > this.need(u)) || rising) && t - u.last > w.cooldown) {
+              ((fastL && b > this.need(u)) || rising || hookSw) && t - u.last > w.cooldown) {
             u.armed = false; u.last = t; u.top = b; u.vr0 = u.vr;
             u.pending = { t, x0: h0.x, y0: h0.y, wy0: h0.wy, wz0: h0.wz, t0: h0.t, peakV: u.vz, lowest: sy, highest: sy, rising: rising && !(fast && b > this.need(u)) };
-            u.why = (u.vz > w.speed ? 'z' : '') + (u.vopen > w.open && u.vz > w.speed * 0.35 ? 'o' : '') + (swing ? 's' : '') + (u.vr > w.extend ? 'r' : '') + (rising ? 'u' : '');
+            u.why = (u.vz > w.speed ? 'z' : '') + (u.vopen > w.open && u.vz > w.speed * 0.35 ? 'o' : '') + (swing ? 's' : '') + (u.vr > w.extend ? 'r' : '') + (rising ? 'u' : '') + (hookSw ? 'h' : '');
             out.push({ type: 'start', side, t, why: u.why });
           }
           if (u.pending) {
@@ -134,10 +137,14 @@
               // (카메라가 낮으면 스트레이트도 화면에서는 위로 올라가 보인다)
               const up = -((m.y - h.y) - p.wy0), fw = -((m.z - h.z) - p.wz0);
               const upW = up > 0.08 && up > Math.max(0, fw) * num('PT_UPK', 1.3);
-              const kind = ((ry < -2.2 && -ry > Math.abs(rx) * 1.2) || (dip && inward < 1.6)) && upW ? 'upper' : inward > 1.6 && inward > Math.abs(ry) ? 'hook' : 'straight';
+              // 올려치기는 팔이 굽은 채로 끝난다. 팔이 다 펴진 채 올라간 것은 아래에서 뻗은 스트레이트이거나, 그냥 팔을 든 것이다
+              const bent = (p.topB || 0) < w.upBent;
+              if (p.rising && !bent && p.peakV < w.speed * w.riseCancel) { u.pending = null; out.push({ type: 'cancel', side, t }); } else {
+              const kind = ((ry < -2.2 && -ry > Math.abs(rx) * 1.2) || (dip && inward < 1.6)) && upW && bent ? 'upper' : inward > 1.6 && inward > Math.abs(ry) ? 'hook' : 'straight';
               const power = Math.max(0.2, Math.min(1, (Math.max(p.peakV, 0) / 3.2) * 0.75 + (Math.abs(inward) / 8) * 0.25 + 0.15));
               u.pending = null;
-              out.push({ type: 'punch', side, t, kind, height, power, why: u.why, dbg: { rx, ry, inward, dip, rising: !!p.rising, up, fw, ff: p.ff, uf: p.uf, gain: p.topB - p.base, wf: p.wf, vo: p.vo, pv: p.peakV } });
+              out.push({ type: 'punch', side, t, kind, height, power, why: u.why, dbg: { topB: p.topB, rx, ry, inward, dip, rising: !!p.rising, up, fw, ff: p.ff, uf: p.uf, gain: p.topB - p.base, wf: p.wf, vo: p.vo, pv: p.peakV } });
+              }
             }
           }
         }

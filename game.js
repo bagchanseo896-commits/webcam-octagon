@@ -54,8 +54,8 @@
         tick(dt, now, active) {
           if (!active || (G.dazeT || 0) > 0) { this.mode = 'mid'; this.pend = null; }
           else {
-            if (this.pend && now >= this.pend.at) { this.mode = this.pend.mode; this.until = now + this.pend.dur; this.pend = null; this.next = this.until + 2500 + Math.random() * 3000; }
-            if (this.mode !== 'mid' && now > this.until) { this.mode = 'mid'; this.next = now + 2500 + Math.random() * 3500; }
+            if (this.pend && now >= this.pend.at) { this.mode = this.pend.mode; this.until = now + this.pend.dur; this.pend = null; this.next = this.until + 3500 + Math.random() * 4000; }
+            if (this.mode !== 'mid' && now > this.until) { this.mode = 'mid'; this.next = now + 3500 + Math.random() * 4000; }
             // 가만히 있어도 가끔 스스로 가드를 바꾼다 (읽고 빈 곳을 치게)
             if (this.mode === 'mid' && !this.pend && now > this.next) { if (this.next) this.set(Math.random() < 0.6 ? 'high' : 'low', now, 1800 + Math.random() * 1200, 0); else this.next = now + 3000; }
           }
@@ -735,6 +735,10 @@
         return;
       }
       const p = this.pm[side];
+      if (e.type === 'cancel') { // 주먹이 아니었다(팔만 들었다): 글러브를 거둔다
+        if (p && !p.done && !p.settled) { p.done = true; p.miss = true; p.hold = 0; p.out = Math.max(30, this.poseNow() - p.t0); }
+        return;
+      }
       if (!p || p.done || p.settled) return;
       p.kind = e.kind; p.height = e.height; p.power = e.power; p.settled = true;
       if (!p.done) p.out = e.kind === 'straight' ? 95 : 125;
