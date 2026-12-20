@@ -165,7 +165,9 @@
         mesh.frustumCulled = false;
         grp.add(mesh); mesh.updateMatrixWorld(true); mesh.bind(skeleton);
       }
-      grp.scale.setScalar(opts.scale || 1);
+      // 몸은 선수 체형(근육질)으로 만들어져 있다: 심판·코치는 어깨와 몸통 폭을 줄여 보통 체형으로 보이게 한다
+      const sc = opts.scale || 1, slim = opts.slim || 1;
+      grp.scale.set(sc * slim, sc, sc * (slim < 1 ? slim * 0.96 : 1));
       return { g: grp, bone: byName };
     }
 
@@ -224,7 +226,7 @@
       const sp = new T.SpotLight(0xfff3e0, 7, 7, 0.9, 0.7, 1.4); sp.position.set(0.6, 2.9, 0.4); sp.target.position.set(0, 0.8, -1.2); sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sp.shadow.bias = -0.002; sp.shadow.normalBias = 0.03; L.add(sp, sp.target);
 
       // 코치: 미트를 들고 내 앞에 선다
-      const coach = (this.coach = this.person({ shirt: 0x1d2433, pants: 0x14171e, hands: 0x101114, hair: true, skinTone: 0.72, scale: 0.97 }));
+      const coach = (this.coach = this.person({ shirt: 0x7a1414, pants: 0x15171c, hands: 0x101114, hair: true, skinTone: 0.72, scale: 0.95, slim: 0.9 }));
       coach.g.position.set(0, 0, -1.1);
       L.add(coach.g);
       // 미트: 손 위치에 둔다 (내 쪽에서 보아 왼쪽이 내 왼손용)
@@ -332,7 +334,7 @@
       fol.position.set(0, 13, 4);
       X.add(fol, fol.target);
       // 심판
-      const ref = (this.ref = this.person({ shirt: 0x0c0d10, pants: 0x0c0d10, hands: 'skin', hair: false, skinTone: 0.75, scale: 0.98 }));
+      const ref = (this.ref = this.person({ shirt: 0x0c0d10, pants: 0x0c0d10, hands: 0x2f6fb5, hair: true, skinTone: 0.75, scale: 0.96, slim: 0.86 }));
       // 팔을 내린 자세 (가드 자세에서 위팔을 아래로 돌린다)
       ref.armL = ref.bone('armL'); ref.armR = ref.bone('armR'); ref.foreL = ref.bone('foreL'); ref.foreR = ref.bone('foreR');
       X.add(ref.g);
@@ -603,6 +605,7 @@
       ft.x = ft.vx = ft.vz = 0; ft.z = quick ? 0 : 0.35;
       g.combat.reset(); g.ui.health(1);
       g.playerHealth = g.playerMax; if (g.ui.playerHealth) g.ui.playerHealth(1);
+      if (g.roundStart) g.roundStart();
       this.fightT0 = Date.now(); // 경기 시간: 승리 발표 때 '1라운드 몇 분 몇 초'로 읽는다
       this.phase = 'fight';
       this.crowd(0.035, 9000, 1.5);
@@ -825,7 +828,7 @@
       if (this.phase === 'cage') {
         const D = 21.5; // 선수 소개(체급·신장·체중·리치·전적)가 길어진 만큼 뒤 순서를 민다
         const cues = [
-          [0.3, () => { this.musicSet(0, 7000, 2.5); if (this.flash) this.flash.base = 8; this.caption('', ''); this.speak('신사 숙녀 여러분! 오늘 밤의 메인 이벤트! 라이트헤비급, 5분 3라운드 경기입니다!', 'ann'); this.caption('MAIN EVENT', '라이트헤비급 · 5분 3라운드'); this.roar(0.6, 2.5); }],
+          [0.3, () => { this.musicSet(0, 7000, 2.5); if (this.flash) this.flash.base = 8; this.caption('', ''); this.speak('신사 숙녀 여러분! 오늘 밤의 메인 이벤트! 라이트헤비급, 3라운드 경기입니다!', 'ann'); this.caption('MAIN EVENT', '라이트헤비급 · 5분 3라운드'); this.roar(0.6, 2.5); }],
           [8.2, () => { this.caption('', ''); this.tape(true); }],
           [8.6, () => { this.lower('BLUE', 'MARCUS "THE HAMMER" STEEL', '188cm · 92.9kg · 리치 193cm · 18승 3패 (12KO) · 노스윈드 짐'); this.flashBurst(50); this.oppWave = this.t; this.speak('먼저 청코너! 신장 188센티미터, 체중 92.9킬로그램, 리치 193센티미터! 전적 18승 3패, 12번의 케이오승! 노스윈드 짐 소속! 마커스, 더 해머, 스틸!', 'ann'); this.roar(0.7, 2.2); }],
           [23.0, () => { this.lower(null); this.roar(0.8, 2); }],

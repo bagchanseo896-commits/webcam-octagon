@@ -23,7 +23,7 @@
   #hurt.white { background:radial-gradient(ellipse at center, rgba(255,255,255,.55) 0%, rgba(200,0,0,.7) 100%); }
   #pko { position:fixed; inset:0; z-index:7; pointer-events:none; display:none; align-items:center; justify-content:center; flex-direction:column; background:rgba(0,0,0,.45); color:#fff; font-weight:900; font-size:8vw; letter-spacing:.05em; }
   #pko small { font-size:1.6vw; font-weight:600; color:#cfd6e4; margin-top:1vh; letter-spacing:0; }
-  #move { top:64px; left:50%; transform:translateX(-50%); font-size:clamp(22px,3.4vw,44px); font-weight:900; text-shadow:0 2px 0 #000,0 0 18px var(--hit); opacity:0; transition:opacity .5s; white-space:nowrap; }
+  #move { top:78px; left:50%; transform:translateX(-50%); font-size:clamp(22px,3.4vw,44px); font-weight:900; text-shadow:0 2px 0 #000,0 0 18px var(--hit); opacity:0; transition:opacity .5s; white-space:nowrap; }
   #move.show { opacity:1; transition:none; }
   #ko { inset:0; display:none; align-items:flex-start; padding-top:9vh; justify-content:center; font-size:clamp(60px,11vw,150px); font-weight:900; color:#fff; text-shadow:0 0 40px var(--hit),0 8px 0 #000; }
   #ko.show { display:flex; animation: koFade 7.5s ease-out forwards; }
@@ -63,6 +63,26 @@
   #msg .row { display:flex; gap:8px; }
   #msg.hide { display:none; }
   video { display:none; }
+  /* 단순한 화면: 평소에는 체력 막대 두 개와 라운드 시계만 보인다. 설정은 톱니 버튼, 개발 정보는 설정 안에서 켠다 */
+  body:not(.dev) #stats, body:not(.dev) #pills, body:not(.dev) #pip { display:none; }
+  body:not(.set) #panel { display:none; }
+  #panel { max-height:calc(100vh - 80px); overflow:auto; bottom:auto; top:58px; }
+  #panel details { margin-top:10px; border-top:1px solid var(--line); padding-top:6px; }
+  #panel summary { cursor:pointer; color:var(--dim); }
+  #gear { position:fixed; right:14px; top:14px; z-index:20; width:36px; height:36px; flex:none; padding:0; border-radius:50%; background:rgba(20,23,30,.7); border:1px solid var(--line); font-size:18px; pointer-events:auto; }
+  #round { top:40px; left:50%; transform:translateX(-50%); font-weight:800; font-size:18px; letter-spacing:1px; color:#fff; text-shadow:0 1px 0 #000; font-variant-numeric:tabular-nums; }
+  #round.rest { color:#ffd66b; }
+  #result { position:fixed; inset:0; z-index:25; display:none; flex-direction:column; align-items:center; justify-content:center; gap:10px; background:rgba(5,6,9,.72); color:#fff; text-align:center; pointer-events:auto; }
+  #result.show { display:flex; }
+  #resT { font-size:clamp(44px,8vw,110px); font-weight:900; letter-spacing:2px; }
+  #result.win #resT { color:#ffd23a; } #result.loss #resT { color:#ff6b6b; }
+  #resS { font-size:22px; font-weight:700; }
+  #resR { font-size:14px; color:#cfd6e4; }
+  #result .row { display:flex; gap:10px; margin-top:14px; } #result button { flex:none; padding:10px 22px; font-size:15px; }
+  .float small { display:none; } .float em { display:none; }
+  /* 실제 경기에는 없는 표시(체력바, 대미지 숫자, 기술 이름, DOWN·K.O. 글자)는 기본으로 숨긴다. 고급 설정의 '연습용 표시'로 켠다 */
+  body:not(.arc) #top, body:not(.arc) #me, body:not(.arc) #move, body:not(.arc) #ko, body:not(.arc) .float:not(.sys) { display:none !important; }
+  body:not(.arc) #pko { font-size:0; } body:not(.arc) #pko small { display:none; }
 </style>
 </head>
 <body>
@@ -73,6 +93,9 @@
 <div id="hurt"></div>
 <div id="me" class="hud"><div class="name"><span>나 · 레드 코너</span><span id="meLv">AI 초급</span></div><div id="mebar"><div></div></div></div>
 <div id="pko">DOWN<small>코치: 일어나! 가드 올리고 다시 간다</small></div>
+<div id="round" class="hud"></div>
+<button id="gear" title="설정 (S)">⚙</button>
+<div id="result"><div id="resT"></div><div id="resS"></div><div id="resR"></div><div class="row"><button id="resAgain">다시 하기</button><button id="resPre" class="ghost">입장부터 다시</button></div></div>
 <div id="move" class="hud"></div>
 <div id="ko" class="hud">K.O.</div>
 <div id="stats" class="hud">
@@ -91,35 +114,41 @@
 <div id="pip" class="hud"><canvas id="pipc" width="480" height="360"></canvas></div>
 
 <div id="panel" class="hud">
+  <label>상대 난이도</label>
+  <select id="aiSel"><option value="off">연습 (공격 안 함)</option><option value="easy">초급</option><option value="mid">중급</option><option value="hard">상급</option></select>
+  <label>싸움 방식 (경기 중: 한 팔을 머리 위로 0.5초 / 키보드 1, 2)</label>
+  <select id="styleSel"><option value="press">압박 (붙어서)</option><option value="out">아웃파이팅 (거리 유지)</option></select>
+  <label>라운드 길이</label>
+  <select id="roundLen"><option value="60">1분 × 3라운드</option><option value="180">3분 × 3라운드</option><option value="300">5분 × 3라운드</option></select>
+  <label>자세</label>
+  <select id="stance"><option value="orthodox">오소독스 (왼손 앞)</option><option value="southpaw">사우스포 (오른손 앞)</option></select>
+  <label style="color:var(--text)"><input id="hq" type="checkbox" checked /> 고화질 그래픽 (끊기면 끄기)</label>
+  <div class="row"><button id="recenter" class="ghost">기준 자세 다시 (R)</button><button id="replayPre" class="ghost">입장부터 다시</button></div>
+  <details><summary>고급 설정</summary>
+  <label>상대와의 거리 <b id="vDist">0.85m</b></label>
+  <input id="dist" type="range" min="0.75" max="1.3" step="0.05" value="0.85" />
   <label>타격 끌어당김 <b id="vAssist">0%</b></label>
   <input id="assist" type="range" min="0" max="100" step="5" value="0" />
   <div style="color:var(--dim);font-size:12px">기본은 꺼짐(0%): 내 움직임 그대로 판정해요. 올리면 인식된 타격을 상대 쪽으로 끌어 줍니다.</div>
-  <label>상대와의 거리 <b id="vDist">0.85m</b></label>
-  <input id="dist" type="range" min="0.75" max="1.3" step="0.05" value="0.85" />
-  <label>싸움 방식 (경기 중: 한 팔을 머리 위로 쭉 들고 0.5초, 반대 손은 내린 채로. 왼팔 = 아웃파이팅, 오른팔 = 압박 / 키보드 1, 2)</label>
-  <select id="styleSel"><option value="press">압박: 바짝 붙어서 싸운다 (상대가 물러나면 따라 들어감)</option><option value="out">아웃파이팅: 긴 거리 유지 (스트레이트만 닿음)</option></select>
-  <label>상대 AI 단계 (상대가 공격해요. 두 손을 얼굴 높이로 올리면 막고, 숙이거나 옆으로 빠지면 피해요)</label>
-  <select id="aiSel"><option value="off">연습: 상대가 공격 안 함</option><option value="easy">초급: 느리고 뻔한 단발</option><option value="mid">중급: 더 빠르고 가끔 연타</option><option value="hard">상급: 빠른 연타, 잘 안 멈춤</option></select>
   <label>이동 방식</label>
   <select id="moveMode"><option value="mix">자동 거리 + 옆으로 한 발 옮기면 그쪽으로 돌아 나감</option><option value="step">실제 걸음 확대 (예전 방식)</option></select>
   <label>걸음 확대 <b id="vStep">2.5배</b></label>
   <input id="step" type="range" min="1" max="4" step="0.5" value="2.5" />
   <div style="color:var(--dim);font-size:12px">'실제 걸음 확대'일 때만 쓰여요. 움직인 거리를 이만큼 키워요.</div>
   <label style="color:var(--text)"><input id="punchOn" type="checkbox" checked /> 주먹 발동 판정 (뻗는 동작을 잡아 글러브를 상대에게 내보냄)</label>
-  <label>자세</label>
-  <select id="stance"><option value="orthodox">오소독스 (왼손 앞)</option><option value="southpaw">사우스포 (오른손 앞)</option></select>
-  <label style="color:var(--text)"><input id="hq" type="checkbox" checked /> 고화질 그래픽 (끊기면 끄기)</label>
   <label style="color:var(--text)"><input id="look" type="checkbox" checked /> 고개 돌리면 시점도 돌리기</label>
   <label style="color:var(--text)"><input id="coach" type="checkbox" checked /> 경기 중 코치 외침</label>
-  <div class="row"><button id="saveRec" class="ghost">동작 기록 저장</button> <button id="replayPre" class="ghost">라커룸부터 다시</button></div>
-  <div id="recInfo" style="color:var(--dim);font-size:12px">카메라로 시작하면 경기가 시작되면 관절 좌표(영상 아님)를 75초 동안 기록해 자동 저장해요.</div>
-  <div class="row"><button id="recenter" class="ghost">기준 자세 다시 잡기 (R)</button><button id="again" class="ghost">처음 화면</button></div>
+  <label style="color:var(--text)"><input id="arcOn" type="checkbox" /> 연습용 표시 (체력바, 대미지 숫자, 기술 이름)</label>
+  <label style="color:var(--text)"><input id="devOn" type="checkbox" /> 개발 정보 보기 (인식 상태, 통계, 내 뼈대)</label>
+  <div class="row"><button id="saveRec" class="ghost">동작 기록 저장</button><button id="again" class="ghost">처음 화면</button></div>
+  <div id="recInfo" style="color:var(--dim);font-size:12px">경기가 시작되면 관절 좌표(영상 아님)를 75초 동안 기록해 자동 저장해요.</div>
+  </details>
 </div>
 
 <div id="calib"><div id="calibT"></div><div id="calibN"></div><div id="calibS">이 자리와 자세가 기준이 됩니다. 끝나면 주먹 연타로 들어가고, 크게 걸으면 이동해요.</div></div>
 <div id="msg" class="hud">
   <h1>🥊 웹캠 옥타곤</h1>
-  <p id="msgText">카메라에서 2~3m 떨어져 서면 화면 속 글러브가 내 손을 그대로 따라와요. 주먹을 뻗으면 글러브가 상대에게 날아가 맞아요.<br><b>이동</b>: 거리는 자동이에요. 옆으로 한 발 옮기면(사이드 스텝) 그쪽으로 돌아 나가요. 한 팔을 머리 위로 쭉 들면 싸움 방식이 바뀌어요 (왼팔 = 아웃파이팅, 오른팔 = 압박, 키보드 1·2).<br><b>상대 공격</b>: 두 손을 얼굴 높이로 올리면 막고, 숙이거나 머리를 옆으로 빼면 피해요. 훅은 숙여야 피해요. 상대가 주먹을 거둘 때 치면 카운터. 난이도는 설정의 '상대 AI 단계'에서 (연습·초급·중급·상급).<br>라커룸에서 코치와 미트를 친 뒤 입장해서 경기를 시작해요. 바로 싸우려면 Enter(건너뛰기). 소리를 켜 두세요.</p>
+  <p id="msgText">카메라에서 2~3m 떨어져 서세요. 화면 속 팔이 내 팔을 그대로 따라오고, 주먹을 뻗으면 상대에게 맞아요.<br><b>막기</b> 두 손을 얼굴 높이로 · <b>피하기</b> 숙이거나 머리를 옆으로 · <b>돌기</b> 옆으로 한 발<br>3라운드 경기예요. KO 시키거나 판정으로 이기세요. 설정은 오른쪽 위 ⚙ (S 키).</p>
   <label style="display:block;margin-bottom:12px;color:var(--dim);font-size:13px;pointer-events:auto"><input id="fingers" type="checkbox" checked /> 손가락·고개 방향까지 추적 (컴퓨터가 느리면 끄세요)</label>
   <div class="row"><button id="start">카메라로 시작</button><button id="demo" class="ghost">웹캠 없이 데모 보기</button></div>
 </div>
@@ -173,6 +202,7 @@
       moveTimer = setTimeout(() => m.classList.remove('show'), 350);
     },
     hit: (h) => {
+      for (const o of document.querySelectorAll('.float')) o.remove(); // 숫자는 한 번에 하나만
       const el = document.createElement('div');
       el.className = 'float';
       el.style.left = h.screen.x * 100 + '%';
@@ -196,7 +226,7 @@
       if ($('styleSel')) $('styleSel').value = st;
       if (!changed) return;
       const el = document.createElement('div');
-      el.className = 'float blocked broke';
+      el.className = 'float blocked broke sys';
       el.style.left = '50%'; el.style.top = '30%';
       el.textContent = st === 'press' ? '압박 · 붙어서 싸운다' : '아웃파이팅 · 거리를 벌린다';
       document.body.appendChild(el);
@@ -261,6 +291,18 @@
     },
     stats: (s) => { $('sHits').textContent = s.hits; $('sDmg').textContent = s.damage; $('sBest').textContent = s.best; $('sKo').textContent = s.ko; },
     ko: (on) => { clearTimeout(ui.koTm); if (on) ui.koTm = setTimeout(() => $('ko').classList.add('show'), 1100); else $('ko').classList.remove('show'); }, // 쓰러지는 모습이 글자에 가리지 않게 쓰러진 뒤에 띄운다
+    round: (n, of, sec, ph) => {
+      const el = $('round'); const s = Math.ceil(sec), key = n + ph + s; if (ui._rk === key) return; ui._rk = key;
+      el.classList.toggle('rest', ph === 'rest');
+      el.textContent = ph === 'rest' ? `휴식 ${s}초 · 다음 ${n + 1}라운드` : `${n}R  ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    },
+    result: (r) => {
+      const el = $('result'); clearTimeout(ui._resT);
+      if (!r) { el.className = ''; return; }
+      $('resT').textContent = r.title; $('resS').textContent = r.sub || '';
+      $('resR').textContent = r.rounds ? r.rounds.map((v, i) => `${i + 1}R  ${v[0]} : ${v[1]}`).join('   ·   ') + '   (나 : 상대)' : '';
+      ui._resT = setTimeout(() => { el.className = 'show ' + (r.res || ''); }, r.rounds ? 1500 : 600);
+    },
     calib: (n) => {
       const el = $('calib');
       el.classList.toggle('show', n !== null);
@@ -296,18 +338,30 @@
   setInterval(() => {
     const pr = !!(game.pre && game.pre.active);
     $('me').style.visibility = pr ? 'hidden' : '';
+    $('round').style.visibility = pr || game.calT >= 0 || !game.rd || game.rd.phase === 'over' || game.roundsOn === false ? 'hidden' : '';
     // 경기가 시작되면 처음 두 번은 막기·피하기 방법을 잠깐 알려 준다
     if (preWas && !pr && game.calT < 0 && game.ai.level !== 'off' && tipN < 2) {
       tipN++;
       const el = document.createElement('div');
       el.style.cssText = 'position:fixed;left:50%;top:72%;transform:translateX(-50%);z-index:6;background:rgba(8,9,12,.78);color:#fff;padding:10px 18px;border-radius:10px;font-size:clamp(13px,1.5vw,18px);pointer-events:none;text-align:center;line-height:1.5';
-      el.textContent = '상대가 공격합니다 · 두 손을 얼굴 높이로 올리면 막고, 숙이거나 옆으로 빠지면 피합니다 · 상대가 주먹을 거둘 때 치면 카운터';
+      el.textContent = '두 손을 얼굴 높이로 올리면 막고, 숙이거나 옆으로 빠지면 피합니다';
       document.body.appendChild(el); setTimeout(() => el.remove(), 5500);
     }
     if (game.calT < 0) preWas = pr;
   }, 300);
   { let lv = 'easy'; try { lv = localStorage.getItem('pfcAI') || 'easy'; } catch (er) { /* */ } game.setAI(lv); }
   $('again').onclick = () => location.reload();
+  // 설정 창은 평소에 숨기고 톱니바퀴(또는 S 키)로 연다. 인식 상태·통계 같은 개발 정보는 고급 설정에서 켠다
+  $('gear').onclick = () => { document.body.classList.toggle('set'); $('gear').blur(); };
+  addEventListener('keydown', (e) => { if ((e.key === 's' || e.key === 'S') && !/INPUT|SELECT|TEXTAREA/.test((e.target.tagName || ''))) document.body.classList.toggle('set'); else if (e.key === 'Escape') document.body.classList.remove('set'); });
+  $('devOn').onchange = (e) => { document.body.classList.toggle('dev', e.target.checked); try { localStorage.setItem('pfcDev', e.target.checked ? '1' : ''); } catch (er) { /* */ } };
+  { let dv = /dev/.test(location.hash); try { dv = dv || !!localStorage.getItem('pfcDev'); } catch (er) { /* */ } $('devOn').checked = dv; document.body.classList.toggle('dev', dv); }
+  $('roundLen').onchange = (e) => { game.roundLen = +e.target.value; try { localStorage.setItem('pfcRound', e.target.value); } catch (er) { /* */ } if (game.rd && game.rd.phase === 'fight' && game.rd.n === 1) { game.rd.len = game.roundLen; game.rd.left = Math.min(game.rd.left, game.roundLen); } e.target.blur(); };
+  { let rl = '180'; try { rl = localStorage.getItem('pfcRound') || '180'; } catch (er) { /* */ } if (!/^(60|180|300)$/.test(rl)) rl = '180'; $('roundLen').value = rl; game.roundLen = +rl; }
+  $('arcOn').onchange = (e) => { document.body.classList.toggle('arc', e.target.checked); try { localStorage.setItem('pfcArc', e.target.checked ? '1' : ''); } catch (er) { /* */ } };
+  { let v = /arc/.test(location.hash); try { v = v || !!localStorage.getItem('pfcArc'); } catch (er) { /* */ } $('arcOn').checked = v; document.body.classList.toggle('arc', v); }
+  $('resAgain').onclick = () => { ui.result(null); game.roundRestart(); };
+  $('resPre').onclick = () => { ui.result(null); if (game.rd) game.rd = null; $('replayPre').onclick(); };
 
   let mode = null; // 'cam' | 'demo'
   let frames = 0, fpsT = performance.now();
@@ -501,6 +555,7 @@
     pip.width = 480; pip.height = Math.round(480 / (d.aspect || 16 / 9));
     if (d.stance) { $('stance').value = d.stance; $('stance').onchange && $('stance').onchange({ target: $('stance') }); }
     $('msg').classList.add('hide');
+    if (!/rounds/.test(location.hash)) game.roundsOn = false; // 기록 재생 점검은 라운드 없이 (예전 수치와 비교)
     replay.t0 = performance.now();
     mode = 'replay';
   }
@@ -514,7 +569,7 @@
     mode = 'manual';
     for (; replay.v <= toMs; replay.v += stepMs || 1000 / 60) {
       game.vclock = B + replay.v;
-      while (replay.i < F.length && F[replay.i].t <= replay.v) { const f = F[replay.i++]; replayFeed(f, B + f.t); }
+      while (replay.i < F.length && F[replay.i].t <= replay.v) { const f = F[replay.i++]; if ((window.replaySkip || 1) > 1 && replay.i % window.replaySkip) continue; replayFeed(f, B + f.t); } // replaySkip=2: 프레임을 반만 넣어 느린 컴퓨터를 흉내 낸다
       game.noDraw = replay.v + (stepMs || 1000 / 60) <= toMs; // 마지막 한 장만 그린다
       game.frame(B + replay.v);
     }

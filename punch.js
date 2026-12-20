@@ -155,10 +155,13 @@
               // 올려치기는 팔이 굽은 채로 끝난다. 팔이 다 펴진 채 올라간 것은 아래에서 뻗은 스트레이트이거나, 그냥 팔을 든 것이다
               const bent = (p.topB || 0) < w.upBent;
               if (p.rising && !bent && p.peakV < w.speed * w.riseCancel) { u.pending = null; out.push({ type: 'cancel', side, t }); } else {
-              const kind = ((ry < -2.2 && -ry > Math.abs(rx) * 1.2) || (dip && inward < 1.6)) && upW && bent ? 'upper' : inward > 1.6 && inward > Math.abs(ry) ? 'hook' : 'straight';
+              const hkFw = height === 'body' ? num('PT_HKFWB', 0.27) : num('PT_HKFW', 0.2); // 바디 훅은 몸이 숙여지며 손이 앞으로도 조금 나간다
+              const kind = ((ry < -2.2 && -ry > Math.abs(rx) * 1.2) || (dip && inward < 1.6)) && upW && bent ? 'upper' : inward > 1.6 && (inward > Math.abs(ry) || (ry > 0 && inward > num('PT_HKDN', 2.5))) && fw < hkFw ? 'hook' : 'straight';
+              // 안쪽으로 돌면서도 앞으로 깊이 들어간 주먹은 훅이 아니라 위로 넘겨 치는 오버핸드다 (훅은 몸 옆에서 돌 뿐 앞으로는 거의 안 나간다)
+              const over = kind === 'straight' && inward > 1.6 && inward > Math.abs(ry) * 0.6 && fw >= hkFw && height !== 'body';
               const power = Math.max(0.2, Math.min(1, (Math.max(p.peakV, 0) / 3.2) * 0.75 + (Math.abs(inward) / 8) * 0.25 + 0.15));
               u.pending = null;
-              out.push({ type: 'punch', side, t, kind, height, power, why: u.why, dbg: { topB: p.topB, rx, ry, inward, dip, rising: !!p.rising, up, fw, ff: p.ff, uf: p.uf, gain: p.topB - p.base, wf: p.wf, vo: p.vo, pv: p.peakV } });
+              out.push({ type: 'punch', side, t, kind, over, height, power, why: u.why, dbg: { topB: p.topB, rx, ry, inward, dip, rising: !!p.rising, up, fw, ff: p.ff, uf: p.uf, gain: p.topB - p.base, wf: p.wf, vo: p.vo, pv: p.peakV } });
               }
             }
           }

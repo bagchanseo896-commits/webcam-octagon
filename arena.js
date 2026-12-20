@@ -383,6 +383,18 @@
     ground.position.y = FLOOR_Y;
     G.add(ground);
 
+    // 실사 질감 (Poly Haven, CC0): 매트 천 결, 패드 가죽 결, 바닥 콘크리트, 주변 반사. 못 불러오면 예전 그대로 보인다
+    try {
+      const TL = new T.TextureLoader();
+      const ld = function (f, rx, ry, cb) { TL.load('tex/' + f, function (t) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 4; cb(t); }, undefined, function () { /* 없어도 된다 */ }); };
+      ld('canvas_n.jpg', 16, 16, function (t) { floor.material.normalMap = t; floor.material.normalScale = new T.Vector2(0.45, 0.45); floor.material.needsUpdate = true; });
+      ld('canvas_r.jpg', 16, 16, function (t) { floor.material.roughnessMap = t; floor.material.roughness = 1; floor.material.needsUpdate = true; });
+      ld('leather_n.jpg', 5, 1, function (t) { [black, redPad, bluePad].forEach(function (m) { m.normalMap = t; m.normalScale = new T.Vector2(0.7, 0.7); m.needsUpdate = true; }); });
+      ld('concrete_n.jpg', 14, 14, function (t) { ground.material.normalMap = t; ground.material.needsUpdate = true; const t2 = t.clone(); t2.repeat.set(10, 2); t2.needsUpdate = true; walk.material.normalMap = t2; walk.material.needsUpdate = true; });
+      ld('concrete_d.jpg', 14, 14, function (t) { t.colorSpace = T.SRGBColorSpace; ground.material.map = t; ground.material.color.setHex(0x3a3c44); ground.material.needsUpdate = true; });
+      TL.load('tex/env.jpg', function (t) { t.mapping = T.EquirectangularReflectionMapping; t.colorSpace = T.SRGBColorSpace; scene.environment = t; scene.environmentIntensity = 0.32; }, undefined, function () { /* */ });
+    } catch (e) { /* 질감 없이도 돈다 */ }
+
     // 케이지 옆 심판석과 중계석
     const deskMat = new T.MeshStandardMaterial({ color: 0x14161b, roughness: 0.7 });
     const glow = new T.MeshBasicMaterial({ color: 0x8fc4ff });
