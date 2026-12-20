@@ -753,6 +753,15 @@
         const pole = this.tmpB.subVectors(E, S); pole.addScaledVector(dv, -pole.dot(dv));
         if (pole.lengthSq() < 1e-6) pole.set(sx, -1, 0).addScaledVector(dv, -dv.y);
         pole.normalize();
+        // 팔꿈치가 꺾이는 방향을 사람 팔답게 잡는다: 추적값이 튀어 팔꿈치가 안쪽·위쪽으로 뒤집히는 일이 없게 '바깥·아래' 쪽으로 반쯤 끌어 두고, 시간에 따라 부드럽게 따라간다
+        if (this.poleFix !== false) {
+          const d0 = (this.tmpD0 || (this.tmpD0 = new T.Vector3())).set(sx * 0.55, -0.8, 0.12).transformDirection(cam.matrixWorld);
+          d0.addScaledVector(dv, -d0.dot(dv));
+          if (d0.lengthSq() > 1e-4) { d0.normalize(); const back = pole.dot(d0) < 0; pole.lerp(d0, back ? 0.85 : 0.45).normalize(); }
+          const ps = m.poleS || (m.poleS = pole.clone());
+          ps.lerp(pole, Math.min(1, follow * 0.45)); ps.addScaledVector(dv, -ps.dot(dv));
+          if (ps.lengthSq() > 1e-4) { ps.normalize(); pole.copy(ps); }
+        }
         // 팔꿈치가 눈높이 가까이 올라오면 위팔이 화면을 크게 가린다: 그럴수록 팔꿈치를 아래로 돌려 화면 밖에 둔다 (팔 길이는 그대로)
         { const C = this.tmpC.copy(E); cam.worldToLocal(C);
           const w = Math.max(0, Math.min(1, (C.y + 0.22) / 0.14));
