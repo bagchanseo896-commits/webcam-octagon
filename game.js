@@ -834,6 +834,7 @@
       if (this.wall() - this.pHitT > 4000 && this.playerHealth < this.playerMax) { this.playerHealth = Math.min(this.playerMax, this.playerHealth + 2.5 * dt); if (this.ui.playerHealth) this.ui.playerHealth(this.playerHealth / this.playerMax); }
       if ((this.dazeT || 0) > 0 && ai.st !== 'idle' && ai.st !== 'recover') { ai.st = 'idle'; ai.next = Math.max(ai.next, 0.9); } // 휘청이는 동안은 공격하지 못한다
       ai.t += dt;
+      if (this.targets) this.hxAvg = this.hxAvg === undefined ? this.targets.head.x : this.hxAvg + (this.targets.head.x - this.hxAvg) * Math.min(1, dt / 1.2);
       const out = this.fightStyle === 'out';
       if (ai.st === 'idle') {
         ease(0, 8); ai.lunge *= Math.exp(-dt * 8); ai.k = 0;
@@ -864,7 +865,10 @@
       if (d > (ai.kind === 'hook' || ai.kind === 'body' ? 1.0 : 1.2)) return; // 닿지 않는 거리
       const punching = ['left', 'right'].some((sd) => this.pm[sd] && !this.pm[sd].done);
       const guard = !punching && ((this.gst && this.gst.guard) || st.guard);
-      const dodge = head && (st.duck || st.slip || Math.abs(this.mv.vx) > 0.45);
+      // 피하기: 인식기가 숙이기·빠지기로 본 경우, 옆으로 돌아 나가는 중, 또는 머리가 최근 자리에서 옆으로 12cm·아래로 12cm 넘게 빠진 경우 (실제 슬립·더킹)
+      const o = this.targets, hx = o ? o.head.x - (this.hxAvg || 0) : 0, hd = o && this.hy0 !== undefined ? o.head.y - this.hy0 : 0;
+      const hook = ai.kind === 'hook', moved = (hook ? hd < -0.1 : Math.abs(hx) > 0.12 || hd < -0.12); // 훅은 옆으로 빠져도 따라온다: 숙여야 피한다
+      const dodge = head && (st.duck || (st.slip && !hook) || Math.abs(this.mv.vx) > 0.45 || moved);
       const base = { jab: 6, cross: 10, hook: 12, body: 8 }[ai.kind] * L.dmg;
       ai.res = dodge ? 'dodge' : guard && head ? 'block' : 'hit';
       if (dodge) { if (this.ui.playerHit) this.ui.playerHit('dodge'); this.stats.dodged = (this.stats.dodged || 0) + 1; return; }
