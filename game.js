@@ -730,7 +730,9 @@
           if (H.z < -0.47) H.z = -0.47 + (H.z + 0.47) * 0.2;
           if (H.y < -0.265) H.y = -0.265 + (H.y + 0.265) * 0.2;
           if (sx * H.x > 0.36) H.x = sx * (0.36 + (sx * H.x - 0.36) * 0.3);
-        } }
+        }
+        // 상대 주먹을 가드로 받으면 내 글러브가 얼굴 쪽으로 밀렸다 돌아온다 (맞은 쪽이 더)
+        const gk = this.gKnock; if (gk && gk.v > 0.01) { const w = gk.v * (gk.side === l.side ? 1 : 0.5); H.z += 0.09 * w; H.y -= 0.03 * w; H.x -= sx * 0.03 * w; } }
       cam.localToWorld(S); cam.localToWorld(E); cam.localToWorld(H);
       const pm = this.punchOn !== false && this.pm[l.side];
       {
@@ -875,6 +877,7 @@
       this.playerHealth = Math.max(0, this.playerHealth - dmg);
       const k = blocked ? 0.25 : Math.min(1, 0.45 + dmg / 20);
       this.shake = Math.max(this.shake, blocked ? 0.012 : 0.03 + 0.03 * k);
+      if (blocked) this.gKnock = { v: 1, side: this.ai.arm === 'L' ? 'right' : 'left' }; // 상대 왼손은 내 오른쪽 가드에 맞는다
       this.pKick = { x: (Math.random() - 0.5) * 0.1 * k + (kind === 'hook' ? (this.ai.arm === 'L' ? -1 : 1) * 0.12 * k : 0), y: (kind === 'body' ? -0.05 : 0.07) * k };
       try {
         const ac = this.initAudio();
@@ -1360,6 +1363,7 @@
       // KO: 쓰러진 상대를 내려다본다
       const koLook = this.koT >= 0 ? Math.min(1, Math.max(0, (this.koT - 0.25) / 0.7)) * Math.min(1, Math.max(0, (6.3 - this.koT) / 0.8)) : 0;
       this.koLook = (this.koLook || 0) + (koLook - (this.koLook || 0)) * (1 - Math.exp(-dt * 5));
+      if (this.gKnock) this.gKnock.v *= Math.exp(-dt * 9);
       const pk = this.pKick || (this.pKick = { x: 0, y: 0 }); pk.x *= Math.exp(-dt * 7); pk.y *= Math.exp(-dt * 7); // 맞으면 고개가 돌아간다
       // 내가 쓰러지면 시점이 무너져 바닥에서 올려다보다가, 일어나며 돌아온다
       this.downS = (this.downS || 0) + ((this.pko > 1.3 ? 1 : 0) - (this.downS || 0)) * (1 - Math.exp(-dt * (this.pko > 1.3 ? 5 : 2.4)));
