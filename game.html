@@ -278,7 +278,20 @@
   addEventListener('keydown', (e) => { if (e.key === '1') game.setStyle('press', 'key'); else if (e.key === '2') game.setStyle('out', 'key'); });
   $('styleSel').onchange = (e) => game.setStyle(e.target.value, 'ui');
   $('aiSel').onchange = (e) => { game.setAI(e.target.value); try { localStorage.setItem('pfcAI', e.target.value); } catch (er) { /* */ } e.target.blur(); };
-  setInterval(() => { $('me').style.visibility = game.pre && game.pre.active ? 'hidden' : ''; }, 300);
+  let preWas = true, tipN = 0;
+  setInterval(() => {
+    const pr = !!(game.pre && game.pre.active);
+    $('me').style.visibility = pr ? 'hidden' : '';
+    // 경기가 시작되면 처음 두 번은 막기·피하기 방법을 잠깐 알려 준다
+    if (preWas && !pr && game.calT < 0 && game.ai.level !== 'off' && tipN < 2) {
+      tipN++;
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:50%;top:72%;transform:translateX(-50%);z-index:6;background:rgba(8,9,12,.78);color:#fff;padding:10px 18px;border-radius:10px;font-size:clamp(13px,1.5vw,18px);pointer-events:none;text-align:center;line-height:1.5';
+      el.textContent = '상대가 공격합니다 · 두 손을 얼굴 높이로 올리면 막고, 숙이거나 옆으로 빠지면 피합니다 · 상대가 주먹을 거둘 때 치면 카운터';
+      document.body.appendChild(el); setTimeout(() => el.remove(), 5500);
+    }
+    if (game.calT < 0) preWas = pr;
+  }, 300);
   { let lv = 'easy'; try { lv = localStorage.getItem('pfcAI') || 'easy'; } catch (er) { /* */ } game.setAI(lv); }
   $('again').onclick = () => location.reload();
 

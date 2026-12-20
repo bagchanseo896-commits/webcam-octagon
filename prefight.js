@@ -238,7 +238,7 @@
         const m = new T.Mesh(geo, [padSide, fm, padSide]);
         m.rotation.order = 'YXZ'; m.rotation.x = Math.PI / 2; m.castShadow = true;
         L.add(m);
-        return { k, m, fm, home: new T.Vector3(k === 'L' ? -0.19 : 0.19, EYE - 0.1, -0.6), off: 0, v: 0, glow: 0, hk: 0 };
+        return { k, m, fm, home: new T.Vector3(k === 'L' ? -0.19 : 0.19, EYE - 0.03, -0.6), off: 0, v: 0, glow: 0, hk: 0 };
       });
     }
 
