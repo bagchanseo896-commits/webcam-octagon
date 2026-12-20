@@ -1221,7 +1221,7 @@
         say('스톱! 코너로!', 'ref');
         setTimeout(() => say(r.n + 1 >= r.of ? '마지막 라운드다. 남김없이 다 쏟아부어!' : '좋아, 잘하고 있어. 숨 고르고 잽부터 다시 가', 'coach'), 2500);
         // 쉬는 동안 둘 다 조금 회복한다
-        this.combat.health = Math.min(this.combat.maxHealth, this.combat.health + 0.3 * this.combat.maxHealth); this.ui.health(this.combat.health / this.combat.maxHealth);
+        this.combat.health = Math.min(this.combat.maxHealth, this.combat.health + 0.15 * this.combat.maxHealth); this.ui.health(this.combat.health / this.combat.maxHealth);
         this.playerHealth = Math.min(this.playerMax, this.playerHealth + 0.4 * this.playerMax); if (this.ui.playerHealth) this.ui.playerHealth(this.playerHealth / this.playerMax);
         if (this.ui.round) this.ui.round(r.n, r.of, r.rest, 'rest');
       } else if (r.phase === 'rest') {
@@ -1260,7 +1260,8 @@
       this.roundStart(); this.ai.next = 2.5;
       try { if (this.pre) { this.pre.fightT0 = Date.now(); this.pre.speak('파이트!', 'ref'); this.pre.bell(1); } } catch (e) { /* */ }
     }
-    setAI(level) { if (AI_LEVELS[level] || level === 'off') { this.ai.level = level; this.ai.st = 'idle'; this.ai.next = 2.5; if (this.ui.aiLevel) this.ui.aiLevel(level); } }
+    setAI(level) { if (AI_LEVELS[level] || level === 'off') { this.ai.level = level; { const c = this.combat, k = c.health / c.maxHealth; c.maxHealth = this.oppHp || { off: 140, easy: 380, mid: 520, hard: 680 }[level]; c.health = k * c.maxHealth; } // 3분 3라운드를 버티는 체력. 난이도가 높을수록 잘 안 쓰러진다
+      this.ai.st = 'idle'; this.ai.next = 2.5; if (this.ui.aiLevel) this.ui.aiLevel(level); } }
     aiTick(dt) {
       const ai = this.ai, L = AI_LEVELS[ai.level];
       // 내가 쓰러졌을 때: 잠깐 화면이 어두워졌다가 둘 다 회복하고 다시 시작한다
