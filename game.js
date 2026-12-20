@@ -5,6 +5,8 @@
   'use strict';
 
   const EYE = 1.62; // 평소 눈높이 (m). bodymap 좌표의 원점
+
+  const AI_LEVELS = { easy: { wind: 0.85, gap: [3.6, 6], dmg: 0.7, combo: 0, stop: 0 }, mid: { wind: 0.6, gap: [2.2, 4], dmg: 1, combo: 0.25, stop: 7 }, hard: { wind: 0.42, gap: [1.3, 2.6], dmg: 1.3, combo: 0.5, stop: 12 } };
   const CAM_BACK = 0.2;
   const SIDE = { left: '왼', right: '오른' };
 
@@ -34,6 +36,7 @@
         set(mode, now, dur, delay) { this.pend = { mode, at: now + (delay || 0), dur }; },
         blocks(p, now) {
           if ((G.dazeT || 0) > 0) return false;
+          if (G.ai && (G.ai.st === 'strike' || G.ai.st === 'recover')) return false; // 주먹을 내는 중에는 막지 못한다
           if (p.height === 'head' && this.h > 0.6) return p.kind !== 'upper'; // 올린 가드 사이로 어퍼컷은 들어간다
           if (p.height === 'body' && this.l > 0.6) return true;
           return false;
@@ -72,6 +75,9 @@
       };
       // 이동 방식: 'mix' = 주먹 연타로 압박 전진 + 고개 기울여 돌기 + 확실히 걸으면 천천히 이동 (Boxing Bob 참고), 'step' = 예전 실제 걸음 확대
       this.moveMode = 'mix';
+      // 상대 AI: 단계(off 연습 / easy 초 / mid 중 / hard 상)에 따라 예비 동작 길이·공격 간격·세기가 달라진다
+      this.ai = { level: 'easy', st: 'idle', t: 0, next: 3.5, arm: 'L', kind: 'jab', w: 0, k: 0, lunge: 0, dur: 0.7 };
+      this.playerHealth = 100; this.playerMax = 100; this.pko = 0; this.pHitT = -1e9;
       this.fightStyle = 'press'; // 'press' 압박(붙어서 싸운다) / 'out' 아웃파이팅(긴 거리를 지킨다): 한 손을 머리 위로 들어 고른다
       this.walkStep = false; // 실제 걸음으로 앞뒤 이동 (지금은 쓰지 않는다: 거리는 싸움 방식이 자동으로 맞춘다)
       this.mv = { X: 0, vx: 0, vz: 0, x: 0, z: 0, holdX: 0, holdZ: 0, sx: 0, sz: 0, close: 0, base: 0.86, throws: [] };
@@ -605,6 +611,7 @@
         if (!(armEv && this.punchOn !== false) && !(/kick|knee/.test(e.type) && this.punchOn !== false)) this.ui.move(`${SIDE[e.side]}${e.type === 'knee' ? '무릎' : e.type === 'elbow' ? '팔꿈치' : e.type.endsWith('kick') ? '발' : '손'} ${root.MoveDetector.LABELS[e.type]}`);
       }
       this.ui.states(r.state);
+      this.lastState = r.state;
       const o = this.mapper.update(lm, world, t, hands);
       if (!o) return;
       this.armDirTick(world, lm, t);
@@ -782,6 +789,75 @@
     }
     // 섞은 이동: 연타 압박으로 들어가고, 고개를 옆으로 기울이고 있으면 옆으로 돌고, 앞뒤로 한 걸음 옮기면 게임에서도 한 걸음 간다.
     // 작은 상체 흔들림이나 카메라 거리 오차로는 위치가 바뀌지 않는다. 상대는 압박이 없으면 원래 거리로 돌아온다
+    // ---------- 상대 AI 공격 ----------
+    setAI(level) { if (AI_LEVELS[level] || level === 'off') { this.ai.level = level; this.ai.st = 'idle'; this.ai.next = 2.5; if (this.ui.aiLevel) this.ui.aiLevel(level); } }
+    aiTick(dt) {
+      const ai = this.ai, L = AI_LEVELS[ai.level];
+      // 내가 쓰러졌을 때: 잠깐 화면이 어두워졌다가 둘 다 회복하고 다시 시작한다
+      if (this.pko > 0) {
+        this.pko -= dt;
+        if (this.pko <= 0) { this.pko = 0; this.playerHealth = this.playerMax; this.combat.reset(); this.bruise = 0; this.ui.health(1); if (this.ui.playerHealth) this.ui.playerHealth(1); if (this.ui.playerKO) this.ui.playerKO(false); ai.next = 3; }
+      }
+      const active = !!L && this.koT < 0 && this.calT < 0 && !(this.pre && this.pre.active) && !(this.pko > 0);
+      const ease = (to, r) => { ai.w += (to - ai.w) * Math.min(1, dt * r); };
+      if (!active) { ai.st = 'idle'; ease(0, 10); ai.lunge *= Math.exp(-dt * 10); ai.next = Math.max(ai.next, 1.5); return; }
+      // 맞지 않고 4초가 지나면 조금씩 회복한다
+      if (this.wall() - this.pHitT > 4000 && this.playerHealth < this.playerMax) { this.playerHealth = Math.min(this.playerMax, this.playerHealth + 2.5 * dt); if (this.ui.playerHealth) this.ui.playerHealth(this.playerHealth / this.playerMax); }
+      if ((this.dazeT || 0) > 0 && ai.st !== 'idle' && ai.st !== 'recover') { ai.st = 'idle'; ai.next = Math.max(ai.next, 0.9); } // 휘청이는 동안은 공격하지 못한다
+      ai.t += dt;
+      const out = this.fightStyle === 'out';
+      if (ai.st === 'idle') {
+        ease(0, 8); ai.lunge *= Math.exp(-dt * 8); ai.k = 0;
+        if ((this.dazeT || 0) <= 0) ai.next -= dt * (1 + 0.5 * (this.hurt ? 0 : 0));
+        if (ai.next <= 0) {
+          const r = Math.random();
+          ai.kind = out ? (r < 0.6 ? 'jab' : 'cross') : r < 0.38 ? 'jab' : r < 0.62 ? 'cross' : r < 0.82 ? 'hook' : 'body';
+          ai.arm = ai.kind === 'jab' ? 'L' : ai.kind === 'cross' ? 'R' : Math.random() < 0.5 ? 'L' : 'R';
+          ai.st = 'wind'; ai.t = 0; ai.dur = L.wind * (ai.kind === 'jab' ? 0.8 : 1) + (out ? 0.15 : 0);
+          if (this.oppGuard) this.oppGuard.until = 0;
+        }
+      } else if (ai.st === 'wind') { // 예비 동작: 주먹을 당기고 어깨를 튼다 (이걸 보고 막거나 피한다)
+        ease(1, 14); ai.k = 0; ai.lunge += (-0.05 - ai.lunge) * Math.min(1, dt * 8);
+        if (ai.t >= ai.dur) { ai.st = 'strike'; ai.t = 0; try { this.swingSound('opp', 0.8); } catch (e) { /* */ } }
+      } else if (ai.st === 'strike') {
+        ai.w = 1; ai.k = Math.min(1, ai.t / 0.11); ai.lunge += ((out ? 0.3 : 0.2) - ai.lunge) * Math.min(1, dt * 30);
+        if (ai.t >= 0.11) { ai.st = 'recover'; ai.t = 0; this.aiResolve(L); }
+      } else { // 주먹을 거두는 동안은 비어 있다: 이때 치면 카운터
+        ai.k = Math.max(0, 1 - ai.t / 0.3); ease(ai.t > 0.25 ? 0 : 1, 9); ai.lunge *= Math.exp(-dt * 6);
+        if (ai.t >= 0.5) { ai.st = 'idle'; ai.next = Math.random() < L.combo ? 0.15 : L.gap[0] + Math.random() * (L.gap[1] - L.gap[0]); }
+      }
+    }
+    // 상대 주먹이 다 뻗은 순간: 내가 막았는지·피했는지·맞았는지
+    aiResolve(L) {
+      const ai = this.ai, head = ai.kind !== 'body', st = this.lastState || {};
+      const fb = Math.max(0, this.foot ? this.foot.z : 0), d = this.combat.oppDist + fb;
+      if (d > (ai.kind === 'hook' || ai.kind === 'body' ? 1.0 : 1.2)) return; // 닿지 않는 거리
+      const punching = ['left', 'right'].some((sd) => this.pm[sd] && !this.pm[sd].done);
+      const guard = !punching && ((this.gst && this.gst.guard) || st.guard);
+      const dodge = head && (st.duck || st.slip || Math.abs(this.mv.vx) > 0.45);
+      const base = { jab: 6, cross: 10, hook: 12, body: 8 }[ai.kind] * L.dmg;
+      if (dodge) { if (this.ui.playerHit) this.ui.playerHit('dodge'); this.stats.dodged = (this.stats.dodged || 0) + 1; return; }
+      if (guard && head) { this.playerHit(1, ai.kind, true); return; }
+      this.playerHit(Math.round(base * (guard ? 0.5 : 1)), ai.kind, false);
+    }
+    // 내가 맞았다 (blocked: 가드 위로 맞음)
+    playerHit(dmg, kind, blocked) {
+      this.pHitT = this.wall();
+      this.playerHealth = Math.max(0, this.playerHealth - dmg);
+      const k = blocked ? 0.25 : Math.min(1, 0.45 + dmg / 20);
+      this.shake = Math.max(this.shake, blocked ? 0.012 : 0.03 + 0.03 * k);
+      this.pKick = { x: (Math.random() - 0.5) * 0.1 * k + (kind === 'hook' ? (this.ai.arm === 'L' ? -1 : 1) * 0.12 * k : 0), y: (kind === 'body' ? -0.05 : 0.07) * k };
+      try {
+        const ac = this.initAudio();
+        if (ac) { const now = ac.currentTime;
+          if (blocked) { this.burst(900, 0.8, 0.05, 1.6, 'bandpass', now); this.burst(260, 0.7, 0.08, 1.2, 'lowpass', now); }
+          else { this.burst(700, 0.7, 0.07, 1.3 + k, 'bandpass', now); this.burst(160, 0.7, 0.2, 1.6 + k, 'lowpass', now); this.burst(2400, 1.2, 0.03, 0.7 * k, 'bandpass', now); } }
+      } catch (e) { /* 소리는 없어도 된다 */ }
+      if (this.ui.playerHit) this.ui.playerHit(blocked ? 'block' : 'hit', k, kind);
+      if (this.ui.playerHealth) this.ui.playerHealth(this.playerHealth / this.playerMax);
+      this.stats.taken = (this.stats.taken || 0) + (blocked ? 0 : 1);
+      if (this.playerHealth <= 0 && !(this.pko > 0)) { this.pko = 5; this.pm.left = this.pm.right = null; if (this.ui.playerKO) this.ui.playerKO(true); this.cheer(1); try { if (this.pre && this.pre.speak) this.pre.speak('일어나! 다시 간다', 'coach'); } catch (e) { /* */ } }
+    }
     // 싸움 방식 고르기: 왼손을 머리 위로 들면 아웃파이팅, 오른손을 머리 위로 들면 압박 (0.45초 유지)
     setStyle(style, how) {
       if (style !== 'press' && style !== 'out') return;
@@ -806,6 +882,7 @@
       // 한 손만 머리 위로 (코보다 22cm 넘게 위)
       const up = { left: vis(15) > 0.5 && world[15].y < world[0].y - 0.22, right: vis(16) > 0.5 && world[16].y < world[0].y - 0.22 };
       g.up = { left: vis(15) > 0.3 && world[15].y < world[0].y - 0.1, right: vis(16) > 0.3 && world[16].y < world[0].y - 0.1 }; // 손을 드는 중에는 주먹을 내보내지 않는다
+      g.guard = vis(15) > 0.4 && vis(16) > 0.4 && lm[15].y < lm[11].y + 0.02 && lm[16].y < lm[12].y + 0.02; // 두 손이 어깨 위로 올라와 있으면 가드
       const can = this.koT < 0 && !(this.pre && this.pre.active);
       for (const sd of ['left', 'right']) {
         const other = sd === 'left' ? 'right' : 'left';
@@ -901,7 +978,8 @@
         const dir = p.kind === 'hook' ? { x: -sx, y: 0.05, z: -0.35 } : p.kind === 'upper' ? { x: -sx * 0.15, y: 1, z: -0.4 } : { x: -sx * 0.45, y: 0.05, z: -1 };
         if (blocked) { p.hold = 80; p.blocked = true; this.onBlock({ side, point: { x: tg.x, y: tg.y, z: tg.z }, power: p.power, dir, height: p.height, type }); continue; }
         const mult = tg.zone.mult, base = { straight: 6, hook: 9, upper: 10 }[p.kind] || 6;
-        const cnt = this.oppGuard ? this.oppGuard.bonus(p, now) : 1; // 가드가 열린 곳을 치면 더 아프다
+        const counter = this.ai && (this.ai.st === 'recover' || this.ai.st === 'strike');
+        const cnt = (this.oppGuard ? this.oppGuard.bonus(p, now) : 1) * (counter ? 1.35 : 1); // 가드가 열린 곳을 치면 더 아프다. 상대가 주먹을 낸 직후에 치면 카운터
         const damage = Math.max(1, Math.round(base * (0.45 + p.power * 0.8) * mult * cnt));
         this.combat.health = Math.max(0, this.combat.health - damage);
         p.hold = 80 + 80 * Math.min(1, damage / 18);
@@ -1017,6 +1095,7 @@
       this.rig.flash[part] = 0.14 * Math.min(1, k); // 맞은 자리가 살짝 붉어지는 정도만
       this.impactFx(h.point, 0.35 + 0.65 * k);
       if (this.oppGuard && h.zone !== 'leg') this.oppGuard.onHit(h.zone, h.damage, this.poseNow());
+      { const ai = this.ai, L = AI_LEVELS[ai.level]; if (L && ai.st === 'wind' && h.damage >= L.stop) { ai.st = 'idle'; ai.next = 0.9 + Math.random() * 0.8; } } // 예비 동작 중에 먼저 맞히면 공격이 끊긴다
       if (this.oppGuard && part === 'head' && !light) this.oppGuard.knock = Math.max(this.oppGuard.knock || 0, Math.min(1, 0.45 + 0.55 * k));
       this.shake = Math.max(this.shake, 0.006 + 0.022 * k);
       this.hitStop = Math.max(this.hitStop, k > 0.35 ? 0.03 + 0.07 * k : 0);
@@ -1195,7 +1274,8 @@
       // KO: 쓰러진 상대를 내려다본다
       const koLook = this.koT >= 0 ? Math.min(1, Math.max(0, (this.koT - 0.25) / 0.7)) * Math.min(1, Math.max(0, (6.3 - this.koT) / 0.8)) : 0;
       this.koLook = (this.koLook || 0) + (koLook - (this.koLook || 0)) * (1 - Math.exp(-dt * 5));
-      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) - 0.42 * this.koLook + (Math.random() - 0.5) * this.shake, rot.yaw + (Math.random() - 0.5) * this.shake, rot.roll);
+      const pk = this.pKick || (this.pKick = { x: 0, y: 0 }); pk.x *= Math.exp(-dt * 7); pk.y *= Math.exp(-dt * 7); // 맞으면 고개가 돌아간다
+      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) - 0.42 * this.koLook + pk.y + (Math.random() - 0.5) * this.shake, rot.yaw + pk.x + (Math.random() - 0.5) * this.shake, rot.roll + pk.x * 0.6);
       this.fovKick = (this.fovKick || 0) * Math.exp(-dt * 9);
       cam.getWorldDirection(this.nearClip.normal);
       this.nearClip.constant = -(this.nearClip.normal.dot(cam.position) + (this.armMode !== 'old' ? -5 : NC)); // 방향으로 그리는 팔은 자르지 않는다 (어깨가 화면 밖 아래에 있다)
@@ -1459,7 +1539,7 @@
         }
       } else {
         opp.position.x = ft.x;
-        opp.position.z = oz;
+        opp.position.z = oz + (this.ai ? this.ai.lunge : 0); // 공격할 때 몸이 같이 들어온다
         opp.position.y = bob - ft.dip;
         opp.rotation.z = -ft.lean;
         // 항상 나를 바라본다
@@ -1477,6 +1557,17 @@
         const q = this.poseTest; // 자세 시험용: [ax, ay, az, fx, fy, fz]
         if (q && q.length) { ob.armL.rotation.set(q[0], q[1], q[2]); ob.armR.rotation.set(q[0], -q[1], -q[2]); ob.foreL.rotation.set(q[3], q[4], q[5]); ob.foreR.rotation.set(q[3], -q[4], -q[5]); }
         else { ob.armL.rotation.set(ax, ay, az); ob.armR.rotation.set(ax, -ay, -az); ob.foreL.rotation.set(fx, 0, fz); ob.foreR.rotation.set(fx, 0, -fz); }
+        // 공격하는 팔: 가드 자세 위에 예비 동작(당김) -> 뻗음 자세를 덮어쓴다
+        this.aiTick(adt);
+        { const ai = this.ai;
+          if (ai.w > 0.01 && !(q && q.length)) {
+            const WIND = { jab: [0.3, 0.1, -0.5, 0], cross: [0.5, 0.3, -0.9, 0], hook: [-0.35, 0.75, -0.5, 0], body: [0.55, 0.25, -0.8, 0] }[ai.kind];
+            const HIT = { jab: [-0.45, -0.22, 1.0, 0], cross: [-0.45, -0.3, 1.05, 0], hook: [-0.5, -0.55, 0.1, 0], body: [-0.12, -0.28, 1.15, 0] }[ai.kind];
+            const kk = ai.k * ai.k * (3 - 2 * ai.k), P = WIND.map((v, i) => v + (HIT[i] - v) * kk);
+            const sg = ai.arm === 'L' ? 1 : -1, arm = ai.arm === 'L' ? ob.armL : ob.armR, fore = ai.arm === 'L' ? ob.foreL : ob.foreR, w = ai.w;
+            arm.rotation.set(arm.rotation.x + (P[0] - arm.rotation.x) * w, arm.rotation.y + (sg * P[1] - arm.rotation.y) * w, arm.rotation.z * (1 - w));
+            fore.rotation.set(fore.rotation.x + (P[2] - fore.rotation.x) * w, 0, fore.rotation.z * (1 - w));
+          } }
       }
       // 숨쉬기: 가슴이 부풀었다 꺼지고 어깨가 살짝 오르내린다 (맞은 직후에는 숨이 가빠진다)
       this.breath = (this.breath || 0) + adt * (1.5 + 2.2 * (this.hurt || 0) + Math.min(2.5, (Math.abs(rig.body.vx) + Math.abs(rig.body.vy)) * 2));

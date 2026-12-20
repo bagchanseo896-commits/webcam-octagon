@@ -14,6 +14,15 @@
   #top .name { font-size:14px; color:var(--dim); margin-bottom:4px; letter-spacing:.08em; }
   #bar { height:16px; background:#22262e; border-radius:8px; overflow:hidden; border:1px solid var(--line); }
   #bar > div { height:100%; width:100%; background:linear-gradient(90deg,#ff7a3d,#ff3d3d); transition:width .15s; }
+  #me { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); width:min(46vw,520px); z-index:6; pointer-events:none; }
+  #me .name { font-size:12px; color:#cfd6e4; margin-bottom:4px; display:flex; justify-content:space-between; }
+  #mebar { height:12px; background:#22262e; border-radius:6px; overflow:hidden; border:1px solid var(--line); }
+  #mebar > div { height:100%; width:100%; background:linear-gradient(90deg,#3dd68c,#9be15d); transition:width .15s; }
+  #mebar.low > div { background:linear-gradient(90deg,#ff3d3d,#ff7a3d); }
+  #hurt { position:fixed; inset:0; z-index:5; pointer-events:none; opacity:0; background:radial-gradient(ellipse at center, rgba(160,0,0,0) 35%, rgba(190,0,0,.75) 100%); transition:opacity .45s ease-out; }
+  #hurt.white { background:radial-gradient(ellipse at center, rgba(255,255,255,.55) 0%, rgba(200,0,0,.7) 100%); }
+  #pko { position:fixed; inset:0; z-index:7; pointer-events:none; display:none; align-items:center; justify-content:center; flex-direction:column; background:rgba(0,0,0,.72); color:#fff; font-weight:900; font-size:8vw; letter-spacing:.05em; }
+  #pko small { font-size:1.6vw; font-weight:600; color:#cfd6e4; margin-top:1vh; letter-spacing:0; }
   #move { top:64px; left:50%; transform:translateX(-50%); font-size:clamp(22px,3.4vw,44px); font-weight:900; text-shadow:0 2px 0 #000,0 0 18px var(--hit); opacity:0; transition:opacity .5s; white-space:nowrap; }
   #move.show { opacity:1; transition:none; }
   #ko { inset:0; display:none; align-items:flex-start; padding-top:9vh; justify-content:center; font-size:clamp(60px,11vw,150px); font-weight:900; color:#fff; text-shadow:0 0 40px var(--hit),0 8px 0 #000; }
@@ -61,6 +70,9 @@
 <video id="video" playsinline muted></video>
 
 <div id="top" class="hud"><div class="name">상대 · 블루 코너</div><div id="bar"><div></div></div></div>
+<div id="hurt"></div>
+<div id="me" class="hud"><div class="name"><span>나 · 레드 코너</span><span id="meLv">AI 초급</span></div><div id="mebar"><div></div></div></div>
+<div id="pko">DOWN<small>코치: 일어나! 가드 올리고 다시 간다</small></div>
 <div id="move" class="hud"></div>
 <div id="ko" class="hud">K.O.</div>
 <div id="stats" class="hud">
@@ -86,6 +98,8 @@
   <input id="dist" type="range" min="0.75" max="1.3" step="0.05" value="0.85" />
   <label>싸움 방식 (경기 중: 왼손을 머리 위로 = 아웃파이팅, 오른손을 머리 위로 = 압박 / 키보드 1, 2)</label>
   <select id="styleSel"><option value="press">압박: 바짝 붙어서 싸운다 (상대가 물러나면 따라 들어감)</option><option value="out">아웃파이팅: 긴 거리 유지 (스트레이트만 닿음)</option></select>
+  <label>상대 AI 단계 (상대가 공격해요. 두 손을 얼굴 높이로 올리면 막고, 숙이거나 옆으로 빠지면 피해요)</label>
+  <select id="aiSel"><option value="off">연습: 상대가 공격 안 함</option><option value="easy">초급: 느리고 뻔한 단발</option><option value="mid">중급: 더 빠르고 가끔 연타</option><option value="hard">상급: 빠른 연타, 잘 안 멈춤</option></select>
   <label>이동 방식</label>
   <select id="moveMode"><option value="mix">자동 거리 + 고개 기울이면 그쪽으로 돌아 나감</option><option value="step">실제 걸음 확대 (예전 방식)</option></select>
   <label>걸음 확대 <b id="vStep">2.5배</b></label>
@@ -188,6 +202,28 @@
       setTimeout(() => el.remove(), 1100);
       try { recLog('style', st); } catch (e) { /* 기록은 없어도 된다 */ }
     },
+    aiLevel: (lv) => {
+      $('aiSel').value = lv;
+      $('meLv').textContent = { off: '연습 (공격 없음)', easy: 'AI 초급', mid: 'AI 중급', hard: 'AI 상급' }[lv] || '';
+      $('me').style.display = lv === 'off' ? 'none' : '';
+    },
+    playerHealth: (p) => { $('mebar').firstElementChild.style.width = Math.round(Math.max(0, p) * 100) + '%'; $('mebar').classList.toggle('low', p < 0.35); },
+    playerKO: (on) => { $('pko').style.display = on ? 'flex' : 'none'; },
+    playerHit: (how, k, kind) => {
+      const names = { jab: '잽', cross: '스트레이트', hook: '훅', body: '바디' };
+      const el = document.createElement('div');
+      el.className = 'float blocked' + (how === 'hit' ? ' broke' : '');
+      el.style.left = '50%'; el.style.top = '62%';
+      el.textContent = how === 'dodge' ? '피했다!' : how === 'block' ? '막았다' : (names[kind] || '') + ' 맞음';
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 750);
+      if (how === 'dodge') return;
+      const h = $('hurt');
+      h.classList.toggle('white', how === 'hit' && k > 0.6);
+      h.style.transition = 'none'; h.style.opacity = how === 'block' ? 0.25 : Math.min(1, 0.45 + (k || 0) * 0.6);
+      requestAnimationFrame(() => requestAnimationFrame(() => { h.style.transition = ''; h.style.opacity = 0; }));
+      try { recLog('took', how + ':' + kind); } catch (e) { /* 기록은 없어도 된다 */ }
+    },
     missed: () => {
       const el = document.createElement('div');
       el.className = 'float blocked';
@@ -239,6 +275,8 @@
   addEventListener('keydown', (e) => { if ((e.key === 'r' || e.key === 'R') && mode === 'cam') game.calibrate(3); });
   addEventListener('keydown', (e) => { if (e.key === '1') game.setStyle('press', 'key'); else if (e.key === '2') game.setStyle('out', 'key'); });
   $('styleSel').onchange = (e) => game.setStyle(e.target.value, 'ui');
+  $('aiSel').onchange = (e) => { game.setAI(e.target.value); try { localStorage.setItem('pfcAI', e.target.value); } catch (er) { /* */ } e.target.blur(); };
+  { let lv = 'easy'; try { lv = localStorage.getItem('pfcAI') || 'easy'; } catch (er) { /* */ } game.setAI(lv); }
   $('again').onclick = () => location.reload();
 
   let mode = null; // 'cam' | 'demo'
