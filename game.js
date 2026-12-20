@@ -702,10 +702,10 @@
       E.set(S.x + ad.up[0] * m.L1, S.y + ad.up[1] * m.L1, S.z + ad.up[2] * m.L1);
       H.set(E.x + ad.fo[0] * m.L2, E.y + ad.fo[1] * m.L2, E.z + ad.fo[2] * m.L2);
       // 가드를 올려도 글러브가 화면 한가운데를 가리지 않게 한다: 눈앞 한가운데로 들어온 손은 아래·바깥으로 비켜 그린다 (1인칭 게임의 관례)
-      { const lim = -0.21, wide = 0.17;
+      { const lim = -0.27, wide = 0.2;
         if (H.y > lim) H.y = lim + (H.y - lim) * 0.25;
         if (sx * H.x < wide) H.x = sx * (wide - (wide - sx * H.x) * 0.25);
-        if (H.z > -0.36) H.z = -0.36 + (H.z + 0.36) * 0.3; }
+        if (H.z > -0.42) H.z = -0.42 + (H.z + 0.42) * 0.3; }
       cam.localToWorld(S); cam.localToWorld(E); cam.localToWorld(H);
       const pm = this.punchOn !== false && this.pm[l.side];
       {
@@ -815,7 +815,9 @@
       const z = p.height === 'body' ? zs[1] : zs[0];
       const sx = p.side === 'left' ? -1 : 1;
       // 손목 기준이라 글러브는 이보다 조금 위·앞에 온다: 얼굴은 코와 턱 사이, 몸통은 명치를 겨눈다
-      return { x: z.x + sx * 0.03, y: z.y + (p.height === 'body' ? 0.0 : -0.07), z: z.z + z.r * 0.6, zone: z };
+      // 훅은 옆얼굴(옆구리)에, 어퍼컷은 턱 밑에 꽂힌다
+      const hk = p.kind === 'hook' ? 1 : 0, up = p.kind === 'upper' ? 1 : 0;
+      return { x: z.x + sx * (0.03 + 0.05 * hk), y: z.y + (p.height === 'body' ? -0.03 * up : -0.07 - 0.04 * up), z: z.z + z.r * (0.6 - 0.2 * hk), zone: z };
     }
     // 화면 프레임마다: 글러브가 목표에 닿는 바로 그 순간에 타격을 낸다 (닿은 뒤 잠깐 붙어 있다가 돌아온다)
     punchFrame() {
@@ -1266,7 +1268,7 @@
           const xv = this.tmpC.crossVectors(m.wrist, zv);
           this.tmpM.makeBasis(xv, m.wrist, zv);
           m.end.quaternion.setFromRotationMatrix(this.tmpM);
-          m.end.scale.set(m.end.userData.flip * 1.3, 1.3, 1.3); // 글러브는 조금 크게 보여 준다 (1인칭에서 존재감)
+          m.end.scale.set(m.end.userData.flip * 1.15, 1.15, 1.15); // 글러브는 조금 크게 보여 준다 (1인칭에서 존재감)
         } else {
           if (bend.lengthSq() > 0.0004) m.hint.lerp(bend.normalize().negate(), 0.3).normalize(); // 무릎이 튀어나온 쪽이 앞
           this.setLimbTo(m.seg2, m.root, m.mid, m.hint);
@@ -1278,7 +1280,7 @@
         }
         if (m.hand) {
           const f = l.fingers;
-          const fistOn = !f || l.fist === undefined || l.fist > 0.2 || !!(this.punchOn !== false && this.pm[l.side]); // 주먹을 쥐었거나 손가락을 못 잡으면 주먹 쥔 글러브로 보여 준다
+          const fistOn = this.armMode !== 'old' || !f || l.fist === undefined || l.fist > 0.2 || !!(this.punchOn !== false && this.pm[l.side]); // 주먹을 쥐었거나 손가락을 못 잡으면 주먹 쥔 글러브로 보여 준다
           m.hand.g.visible = !fistOn;
           m.end.visible = fistOn;
           if (f && !fistOn) {
