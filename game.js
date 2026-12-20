@@ -596,7 +596,8 @@
         this.combat.noteStrike(e);
         this.renameHit(e);
         const armEv = !/kick|knee|elbow/.test(e.type);
-        if (!(armEv && this.punchOn !== false)) this.ui.move(`${SIDE[e.side]}${e.type === 'knee' ? '무릎' : e.type === 'elbow' ? '팔꿈치' : e.type.endsWith('kick') ? '발' : '손'} ${root.MoveDetector.LABELS[e.type]}`);
+        // 발차기·무릎 이름은 실제로 맞았을 때만 띄운다 (서 있기만 해도 '앞차기'가 뜨던 문제)
+        if (!(armEv && this.punchOn !== false) && !(/kick|knee/.test(e.type) && this.punchOn !== false)) this.ui.move(`${SIDE[e.side]}${e.type === 'knee' ? '무릎' : e.type === 'elbow' ? '팔꿈치' : e.type.endsWith('kick') ? '발' : '손'} ${root.MoveDetector.LABELS[e.type]}`);
       }
       this.ui.states(r.state);
       const o = this.mapper.update(lm, world, t, hands);
@@ -901,7 +902,7 @@
     hitText(h) {
       const show = (hh) => {
         this.ui.hit({ damage: hh.damage, zone: hh.zoneLabel, type: hh.open ? '손바닥' : hh.type ? root.MoveDetector.LABELS[hh.type] : null, speed: hh.speed, screen: hh.screen, clean: hh.clean });
-        if (hh.type && hh.guessed) this.ui.move(`${SIDE[hh.side]}${hh.arm ? '손' : '발'} ${root.MoveDetector.LABELS[hh.type]}`);
+        if (hh.type && (hh.guessed || !hh.arm)) this.ui.move(`${SIDE[hh.side]}${hh.arm ? '손' : '발'} ${root.MoveDetector.LABELS[hh.type]}`);
       };
       const hh = Object.assign({}, h, { screen: this.project(h.point) });
       if (!h.guessed) { show(hh); return; }
@@ -1088,7 +1089,9 @@
       // 내 시점
       const cam = this.camera;
       const mixMove = this.moveMode !== 'step';
-      const hx = o ? o.head.x : 0, hy = o ? (mixMove ? Math.max(-0.4, Math.min(0.12, o.head.y)) : o.head.y) : 0; // 숙이는 깊이는 40cm까지만 (화면 밖으로 몸이 나가도 바닥까지 꺼지지 않게)
+      // 눈높이도 오래 유지되는 값(서 있는 자세가 바뀜, 카메라에서 멀어짐)은 5초에 걸쳐 기준으로 삼는다: 잠깐 숙이는 동작만 시점을 낮춘다
+      if (o && mixMove) this.hy0 = this.hy0 === undefined ? o.head.y : this.hy0 + (o.head.y - this.hy0) * (1 - Math.exp(-dt / 5));
+      const hx = o ? o.head.x : 0, hy = o ? (mixMove ? Math.max(-0.4, Math.min(0.12, o.head.y - (this.hy0 || 0))) : o.head.y) : 0; // 숙이는 깊이는 40cm까지만 (화면 밖으로 몸이 나가도 바닥까지 꺼지지 않게)
       // 섞은 이동에서는 몸을 숙이거나 젖힌 만큼만 시점이 움직이고, 실제 위치 이동은 moveTick이 맡는다
       // 서 있는 자리가 바뀌면 그 자리가 새 기준이 된다: 머리 앞뒤 값은 2.5초 평균에서 벗어난 만큼만 쓴다 (뒤로 물러선 채로 있어도 계속 멀리 있지 않게)
       if (o && mixMove) this.hz0 = this.hz0 === undefined ? o.head.z : this.hz0 + (o.head.z - this.hz0) * (1 - Math.exp(-dt / 2.5));
@@ -1359,7 +1362,7 @@
         r.x += r.vx * adt;
         r.y += r.vy * adt;
         rig.flash[part] = Math.max(0, rig.flash[part] - dt * 4);
-        const fl = rig.flash[part] + (part === 'head' ? (this.bruise || 0) * 0.16 : 0); // 맞을수록 얼굴이 붉게 달아오른다
+        const fl = rig.flash[part] + (part === 'head' ? (this.bruise || 0) * 0.05 : 0); // 맞을수록 얼굴이 붉게 달아오른다
         this.flashMats[part].emissive.setRGB(fl * 0.5, fl * 0.06, fl * 0.04);
       }
       if (preOn) {
