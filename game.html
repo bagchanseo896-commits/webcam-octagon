@@ -269,6 +269,8 @@
   };
 
   const game = new FightGame(THREE, $('view'), ui, fx);
+  // P가 만든 1인칭 팔 모델 (팔뚝 + 글러브). 못 불러오면 기존 팔을 그대로 쓴다
+  import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load('arms.glb', (g) => { try { game.setArmModel(g); } catch (e) { console.warn('팔 모델', e); } }, undefined, (e) => console.warn('팔 모델을 못 불러왔어요', e))).catch((e) => console.warn(e));
   window.game = game;
   addEventListener('resize', () => game.resize());
   $('assist').oninput = (e) => { game.setAssist(e.target.value / 100); $('vAssist').textContent = e.target.value + '%'; };

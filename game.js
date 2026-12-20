@@ -780,6 +780,65 @@
       else { m.root.lerp(S, follow); m.mid.lerp(E, follow); m.pos.lerp(H, follow); }
     }
 
+    // ---------- 1인칭 팔 모델 (P가 만든 arms.glb: 팔뚝 + 글러브 두 개) ----------
+    // 모델은 팔꿈치가 위(y=1), 주먹이 아래(y=0)인 팔 두 개가 z 방향으로 떨어져 있다. 뼈대는 쓰지 않고 팔마다 한 덩어리로 잘라
+    // 팔꿈치를 원점, 손목 띠를 +Y로 맞춰 둔다. 그리면서 팔꿈치(m.mid) -> 손목(m.pos)에 맞춰 돌리고 늘인다
+    setArmModel(gltf) {
+      const T = this.T;
+      let src = null; gltf.scene.traverse((o) => { if (o.isMesh && !src) src = o; });
+      if (!src) return false;
+      const g0 = src.geometry, P = g0.attributes.position, idx = g0.index;
+      const out = {};
+      for (const sg of [-1, 1]) {
+        const tris = [];
+        for (let i = 0; i < idx.count; i += 3) { const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2); if (Math.sign(P.getZ(a) + P.getZ(b) + P.getZ(c)) === sg) tris.push(a, b, c); }
+        const g = new T.BufferGeometry();
+        for (const k of ['position', 'normal', 'uv']) if (g0.attributes[k]) g.setAttribute(k, g0.attributes[k].clone());
+        g.setIndex(tris);
+        // 팔꿈치 중심(맨 위 5%)과 손목 띠 중심(y 0.18~0.26)
+        const E0 = new T.Vector3(), W0 = new T.Vector3(); let ne = 0, nw = 0;
+        const used = new Set(tris);
+        for (const v of used) { const y = P.getY(v); if (y > 0.93) { E0.x += P.getX(v); E0.y += y; E0.z += P.getZ(v); ne++; } else if (y > 0.18 && y < 0.26) { W0.x += P.getX(v); W0.y += y; W0.z += P.getZ(v); nw++; } }
+        E0.multiplyScalar(1 / ne); W0.multiplyScalar(1 / nw);
+        const len = W0.distanceTo(E0), dir = W0.clone().sub(E0).normalize();
+        g.translate(-E0.x, -E0.y, -E0.z);
+        g.applyQuaternion(new T.Quaternion().setFromUnitVectors(dir, new T.Vector3(0, 1, 0)));
+        // 쓰지 않는 꼭짓점까지 남아 있어도 그리지 않으니 괜찮다
+        const mat = Array.isArray(src.material) ? src.material[0].clone() : src.material.clone();
+        mat.side = T.FrontSide;
+        const mesh = new T.Mesh(g, mat); mesh.frustumCulled = false; mesh.visible = false; mesh.castShadow = false;
+        mesh.matrixAutoUpdate = false;
+        this.scene.add(mesh);
+        out[sg] = { mesh, len };
+      }
+      // 어느 쪽이 왼팔인지: 기본은 z가 -인 쪽을 왼팔로 둔다 (armSwap으로 바꾼다)
+      this.armGlb = { left: out[-1], right: out[1] };
+      if (this.armRoll === undefined) this.armRoll = { left: 0, right: 0 };
+      return true;
+    }
+    armGlbTick() {
+      const A = this.armGlb; if (!A) return;
+      const T = this.T, cam = this.camera;
+      const up = (this.tmpUp || (this.tmpUp = new T.Vector3())).set(0, 1, 0).transformDirection(cam.matrixWorld);
+      for (const side of ['left', 'right']) {
+        const key = side === 'left' ? 'leftHand' : 'rightHand', m = this.me[key], a = A[this.armSwap ? (side === 'left' ? 'right' : 'left') : side];
+        const on = !!(m && m.has && m.hasD && m.seg.visible !== undefined && (m.end.visible || (m.hand && m.hand.g.visible)) && this.armModelOn !== false);
+        a.mesh.visible = on;
+        if (!on) continue;
+        if (m.end) m.end.visible = false; if (m.hand) m.hand.g.visible = false; if (m.seg) m.seg.visible = false;
+        const Y = (this.tmpY || (this.tmpY = new T.Vector3())).subVectors(m.pos, m.mid); const L = Y.length() || 1e-3; Y.multiplyScalar(1 / L);
+        const Z = (this.tmpZ || (this.tmpZ = new T.Vector3())).copy(up).addScaledVector(Y, -up.dot(Y)); if (Z.lengthSq() < 1e-5) Z.set(0, 0, 1); Z.normalize();
+        const X = (this.tmpX || (this.tmpX = new T.Vector3())).crossVectors(Y, Z);
+        const M = a.mesh.matrix.makeBasis(X, Y, Z);
+        const r = (this.armRoll && this.armRoll[side]) || 0;
+        if (r) M.multiply((this.tmpRM || (this.tmpRM = new T.Matrix4())).makeRotationY(r));
+        // 손목은 추적한 손 자리에 두고, 팔 길이는 모델 비율을 지킨다 (짧게 눌리지 않게 팔꿈치가 화면 밖 뒤로 빠진다)
+        const w = this.armWidth || 0.56, sy = Math.max(L / a.len, w * 0.92);
+        M.scale((this.tmpSc || (this.tmpSc = new T.Vector3())).set(w, sy, w));
+        M.setPosition((this.tmpP0 || (this.tmpP0 = new T.Vector3())).copy(m.pos).addScaledVector(Y, -a.len * sy));
+        a.mesh.matrixWorldNeedsUpdate = true;
+      }
+    }
     // ---------- 주먹 발동 (Boxing Bob 방식) ----------
     // 'start': 글러브를 바로 상대 쪽으로 내보낸다. 'punch': 0.11초 뒤 종류(스트레이트/훅/어퍼)와 높이가 정해진다.
     punchEvent(e, o, t) {
@@ -1751,6 +1810,7 @@
       if (this.pre && !preOn) this.pre.referee(dt, tt);
       this.arena.update(tt, this.opp ? this.opp.position : null);
       if (this.noDraw) return;
+      this.armGlbTick();
       if (this.composer && this.high) this.composer.render();
       else this.renderer.render(this.scene, cam);
     }
