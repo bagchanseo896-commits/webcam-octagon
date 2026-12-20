@@ -889,6 +889,8 @@
           if (H.y < -0.27) H.y = -0.27 + (H.y + 0.27) * 0.15; if (H.y < -0.31) H.y = -0.31; if (H.z > -0.4) H.z = -0.4; // 손을 축 늘어뜨려도 글러브 윗부분은 화면 아래에 남는다
           if (sx * H.x > 0.36) H.x = sx * (0.36 + (sx * H.x - 0.36) * 0.3);
         } else if (fr) { if (H.z > -0.3) H.z = -0.3 + (H.z + 0.3) * 0.4; } // 눈 바로 앞으로만 오지 않게
+        // 손을 내리고 있어도 글러브는 화면 아래쪽에 남는다: 팔이 아예 안 보이면 내 팔이 따라오는지 알 수 없다 (game.armFloor=false 로 끈다)
+        if (fr && this.armFloor !== false) { if (H.y < -0.25) H.y = -0.25 + (H.y + 0.25) * 0.2; if (H.y < -0.3) H.y = -0.3; if (H.z > -0.4) H.z = -0.4; this.armFl = true; } else this.armFl = false;
         // 팔꿈치 각도와 팔 거리를 실제 팔과 같게: 어깨에서 손까지의 거리를 잰 팔꿈치 각도로 정한다 (그러면 그려지는 팔꿈치도 그 각도로 꺾인다).
         // 방향은 추적한 팔 방향을 쓰되, 앞으로 뻗을수록 상대 쪽을 겨눈다 (웹캠은 앞뒤 방향을 잘 못 읽는다). 주먹이 날아가는 중에는 목표가 따로 있다
         const rb = this.rext && this.rext[l.side];
@@ -906,7 +908,7 @@
           const ext0 = Math.max(0, Math.min(1, (rb.bm - 110) / 40)), g = this.bendAll !== false ? 1 : Math.max(rb.gate === undefined ? 1 : rb.gate, 1 - ext0);
           const dist = d0 + (R - d0) * g;
           H.set(S.x + dx * dist, S.y + dy * dist, S.z + dz * dist);
-          if (H.z > (fr ? -0.26 : -0.36)) H.z = fr ? -0.26 : -0.36; if (H.y < (this.bendAll !== false ? -0.75 : -0.31)) H.y = this.bendAll !== false ? -0.75 : -0.31; // 눈 바로 앞이나 화면 아래로 사라지지는 않게
+          if (H.z > (fr ? -0.26 : -0.36)) H.z = fr ? -0.26 : -0.36; { const fl = this.bendAll !== false && this.armFloor === false ? -0.75 : -0.3; if (H.y < fl) { const c = Math.min(1, (fl - H.y) / 0.2); H.y = fl; H.z = Math.max(H.z, -0.42 * c + H.z * (1 - c)); } } // 내린 손은 앞으로 뻗은 것처럼 보이지 않게 화면 아래 가까이에 둔다 if (this.armFloor !== false && H.z > -0.38 && H.y < -0.2) H.z = -0.38; // 눈 바로 앞이나 화면 아래로 사라지지는 않게
         }
         // 상대 주먹을 가드로 받으면 내 글러브가 얼굴 쪽으로 밀렸다 돌아온다 (맞은 쪽이 더)
         const gk = this.gKnock; if (gk && gk.v > 0.01) { const w = gk.v * (gk.side === l.side ? 1 : 0.5); H.z += 0.09 * w; H.y -= 0.03 * w; H.x -= sx * 0.03 * w; } }
@@ -1107,7 +1109,7 @@
       }
       // 어느 쪽이 왼팔인지: 기본은 z가 -인 쪽을 왼팔로 둔다 (armSwap으로 바꾼다)
       this.armGlb = { left: out[-1], right: out[1] };
-      if (this.armRoll === undefined) this.armRoll = { left: 0, right: Math.PI / 2 } // 모델의 오른팔은 왼팔과 다르게 돌아가 있어서 손등이 나를 보게 90도 돌린다;
+      if (this.armRoll === undefined) this.armRoll = { left: Math.PI / 2, right: Math.PI / 2 } // 모델의 오른팔은 왼팔과 다르게 돌아가 있어서 손등이 나를 보게 90도 돌린다;
       return true;
     }
     armGlbTick() {
@@ -1148,7 +1150,7 @@
           if (m.seg2) m.seg2.visible = false; if (m.capE) m.capE.visible = false; if (m.capS) m.capS.visible = false; if (m.joint) m.joint.visible = false; if (m.cut) m.cut.visible = false;
         }
         // 잔상: 실제 1인칭 영상처럼 빠르게 움직이는 팔은 흐려 보인다. 앞선 두 프레임의 자리에 옅은 팔을 겹쳐 그린다 (화면 기준 자리라 고개를 돌려도 번지지 않는다)
-        if (this.armTrail !== false) {
+        if (this.armTrail === true) {
           const gh = a.ghost || (a.ghost = [0.3, 0.15].map((op) => { const mt = a.mesh.material.clone(); mt.transparent = true; mt.opacity = op; mt.depthWrite = false; const gm = new T.Mesh(a.mesh.geometry, mt); gm.matrixAutoUpdate = false; gm.frustumCulled = false; gm.visible = false; gm.castShadow = false; this.scene.add(gm); return { mesh: gm, rel: new T.Matrix4(), has: false }; }));
           const inv = (this.tmpCamInv || (this.tmpCamInv = new T.Matrix4())).copy(cam.matrixWorld).invert();
           const rel = (this.tmpRel || (this.tmpRel = new T.Matrix4())).multiplyMatrices(inv, M);
@@ -1156,7 +1158,7 @@
           const fast = gh[0].has && Math.hypot(dxm, dym, dzm) > (this.armTrailMin || 0.06);
           for (const g of gh) { g.mesh.visible = fast && g.has; if (g.mesh.visible) { g.mesh.matrix.multiplyMatrices(cam.matrixWorld, g.rel); g.mesh.matrixWorldNeedsUpdate = true; } }
           gh[1].rel.copy(gh[0].rel); gh[1].has = gh[0].has; gh[0].rel.copy(rel); gh[0].has = true;
-        } else if (a.ghost) for (const g of a.ghost) g.mesh.visible = false;
+        } else if (a.ghost) for (const g of a.ghost) g.mesh.visible = false; // 잔상은 P가 빼 달라고 해서 기본으로 끈다 (game.armTrail=true 로 켠다)
       }
       if (A.left.ghost && !A.left.mesh.visible) for (const g of A.left.ghost) g.mesh.visible = false;
       if (A.right.ghost && !A.right.mesh.visible) for (const g of A.right.ghost) g.mesh.visible = false;
