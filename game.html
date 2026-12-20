@@ -16,9 +16,9 @@
   #bar > div { height:100%; width:100%; background:linear-gradient(90deg,#ff7a3d,#ff3d3d); transition:width .15s; }
   #move { top:64px; left:50%; transform:translateX(-50%); font-size:clamp(22px,3.4vw,44px); font-weight:900; text-shadow:0 2px 0 #000,0 0 18px var(--hit); opacity:0; transition:opacity .5s; white-space:nowrap; }
   #move.show { opacity:1; transition:none; }
-  #ko { inset:0; display:none; align-items:center; justify-content:center; font-size:clamp(80px,18vw,240px); font-weight:900; color:#fff; text-shadow:0 0 40px var(--hit),0 8px 0 #000; }
+  #ko { inset:0; display:none; align-items:flex-start; padding-top:9vh; justify-content:center; font-size:clamp(60px,11vw,150px); font-weight:900; color:#fff; text-shadow:0 0 40px var(--hit),0 8px 0 #000; }
   #ko.show { display:flex; animation: koFade 7.5s ease-out forwards; }
-  @keyframes koFade { 0% { transform:scale(1.25); opacity:0; } 6% { transform:scale(1); opacity:1; } 30% { transform:scale(1); opacity:1; } 42% { transform:translateY(-22vh) scale(0.38); opacity:0.95; } 100% { transform:translateY(-22vh) scale(0.38); opacity:0.9; } }
+  @keyframes koFade { 0% { transform:scale(1.25); opacity:0; } 5% { transform:scale(1); opacity:1; } 20% { transform:scale(1); opacity:1; } 30% { transform:translateY(-6vh) scale(0.4); opacity:0.95; } 100% { transform:translateY(-6vh) scale(0.4); opacity:0.9; } }
   .float { position:fixed; font-weight:900; font-size:30px; color:#fff1a8; text-shadow:0 2px 0 #000; pointer-events:none; transform:translate(-50%,-50%); animation:rise .8s ease-out forwards; white-space:nowrap; }
   .float.blocked { font-size:20px; color:#b9c4d6; }
   .float.clean { color:#ffd23a; font-size:38px; }
@@ -196,7 +196,7 @@
       $('pSlip').textContent = s.slip ? `피하기(${s.slip === 'left' ? '왼' : '오른'})` : '피하기';
     },
     stats: (s) => { $('sHits').textContent = s.hits; $('sDmg').textContent = s.damage; $('sBest').textContent = s.best; $('sKo').textContent = s.ko; },
-    ko: (on) => $('ko').classList.toggle('show', on),
+    ko: (on) => { clearTimeout(ui.koTm); if (on) ui.koTm = setTimeout(() => $('ko').classList.add('show'), 1100); else $('ko').classList.remove('show'); }, // 쓰러지는 모습이 글자에 가리지 않게 쓰러진 뒤에 띄운다
     calib: (n) => {
       const el = $('calib');
       el.classList.toggle('show', n !== null);
@@ -262,7 +262,9 @@
     $('pMode').classList.add('on');
     mode = 'cam';
     game.calibrate(4);
-    if (game.pre && !game.pre.phase && !/fight/.test(location.hash)) game.pre.start(); // 라커룸부터 시작 (주소 끝에 #fight 를 붙이면 바로 경기)
+    // 처음 한 번은 라커룸부터 보여 주고, 그 뒤로는 바로 경기로 들어간다 (다시 보려면 '라커룸부터 다시' 버튼)
+    let seenPre = false; try { seenPre = localStorage.getItem('pfcSeenPre') === '1'; localStorage.setItem('pfcSeenPre', '1'); } catch (e) { /* 저장소를 못 써도 된다 */ }
+    if (game.pre && !game.pre.phase && !/fight/.test(location.hash)) { game.pre.start(); if (seenPre) game.pre.finish(false); }
   }
   function camStep(now) {
     if (video.currentTime === lastVideoTime) return;

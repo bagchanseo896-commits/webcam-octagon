@@ -985,6 +985,7 @@
           this.burst(1900 * pitch, 0.9, 0.05, 0.9 * v, 'bandpass', now); // 글러브가 얼굴에 붙는 소리
           this.burst(700 * pitch, 0.7, 0.09, 0.7 * v, 'bandpass', now);
           tone(160, 55, 0.14, 0.7 * v);
+          if (k > 0.55) { tone(85, 36, 0.26, 1.0 * v); this.burst(3200 * pitch, 1.2, 0.03, 0.6 * v, 'bandpass', now); } // 제대로 들어간 주먹은 묵직한 저음이 깔린다
         } else if (zone === 'leg') {
           this.burst(2600 * pitch, 1.2, 0.045, 0.8 * v, 'bandpass', now); // 정강이가 허벅지를 때리는 '짝'
           this.burst(420 * pitch, 0.8, 0.1, 0.6 * v, 'lowpass', now);
@@ -993,6 +994,7 @@
           this.burst(380 * pitch, 0.7, 0.13, 1.0 * v, 'lowpass', now); // 몸통: 둔탁한 '퍽'
           this.burst(1100 * pitch, 0.8, 0.04, 0.35 * v, 'bandpass', now);
           tone(95, 42, 0.2, 0.9 * v);
+          if (k > 0.55) tone(60, 30, 0.3, 1.0 * v);
         }
       } catch (e) { /* 소리는 없어도 된다 */ }
     }
@@ -1090,7 +1092,10 @@
       rot.yaw += (dz(hr.yaw, 0.55) - rot.yaw) * rf;
       rot.pitch += (dz(hr.pitch, 0.4) - rot.pitch) * rf;
       rot.roll += (dz(hr.roll, 0.3) * 0.5 - rot.roll) * rf;
-      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) + (Math.random() - 0.5) * this.shake, rot.yaw + (Math.random() - 0.5) * this.shake, rot.roll);
+      // KO: 쓰러진 상대를 내려다본다
+      const koLook = this.koT >= 0 ? Math.min(1, Math.max(0, (this.koT - 0.25) / 0.7)) * Math.min(1, Math.max(0, (6.3 - this.koT) / 0.8)) : 0;
+      this.koLook = (this.koLook || 0) + (koLook - (this.koLook || 0)) * (1 - Math.exp(-dt * 5));
+      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) - 0.42 * this.koLook + (Math.random() - 0.5) * this.shake, rot.yaw + (Math.random() - 0.5) * this.shake, rot.roll);
       this.fovKick = (this.fovKick || 0) * Math.exp(-dt * 9);
       cam.getWorldDirection(this.nearClip.normal);
       this.nearClip.constant = -(this.nearClip.normal.dot(cam.position) + (this.armMode !== 'old' ? -5 : NC)); // 방향으로 그리는 팔은 자르지 않는다 (어깨가 화면 밖 아래에 있다)
@@ -1341,7 +1346,7 @@
         const up = Math.min(1, Math.max(0, (T - (KO_LEN - 1.4)) / 1.2));
         opp.rotation.x = (-1.5 * fall * fall + land) * (1 - up);
         opp.position.y = (0.12 * fall - 0.22 * kn * (1 - fall)) * (1 - up);
-        opp.position.z = oz - 0.35 * fall * (1 - up);
+        opp.position.z = oz - 0.12 * fall * (1 - up);
         if (this.koT > KO_LEN) {
           this.koT = -1; this.bruise = 0;
           this.combat.health = this.combat.maxHealth;
