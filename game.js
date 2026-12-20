@@ -844,12 +844,13 @@
           const cb = ai.comboNext; ai.comboNext = null;
           ai.kind = cb && !(out && (cb === 'hook' || cb === 'body')) ? cb : out ? (r < 0.6 ? 'jab' : 'cross') : r < 0.38 ? 'jab' : r < 0.62 ? 'cross' : r < 0.82 ? 'hook' : 'body';
           ai.arm = ai.kind === 'jab' ? 'L' : ai.kind === 'cross' ? 'R' : cb ? (ai.arm === 'L' ? 'R' : 'L') : Math.random() < 0.5 ? 'L' : 'R';
-          ai.st = 'wind'; ai.t = 0; ai.res = null; ai.dur = (L.wind * (ai.kind === 'jab' ? 0.8 : 1) + (out ? 0.15 : 0)) * (cb ? 0.62 : 1); // 이어 치는 주먹은 예비 동작이 짧다 (원투, 원투 훅)
+          ai.st = 'wind'; ai.t = 0; ai.res = null; ai.feint = !cb && L.combo > 0 && Math.random() < L.combo * 0.3; // 중급·상급은 가끔 치는 척만 한다 (페인트) ai.dur = (L.wind * (ai.kind === 'jab' ? 0.8 : 1) + (out ? 0.15 : 0)) * (cb ? 0.62 : 1); // 이어 치는 주먹은 예비 동작이 짧다 (원투, 원투 훅)
           if (this.oppGuard) this.oppGuard.until = 0;
         }
       } else if (ai.st === 'wind') { // 예비 동작: 주먹을 당기고 어깨를 튼다 (이걸 보고 막거나 피한다)
         ease(1, 14); ai.k = 0; ai.lunge += (-0.05 - ai.lunge) * Math.min(1, dt * 8);
-        if (ai.t >= ai.dur) { ai.st = 'strike'; ai.t = 0; try { this.swingSound('opp', 0.8); } catch (e) { /* */ } }
+        if (ai.feint && ai.t >= ai.dur * 0.55) { ai.st = 'idle'; ai.feint = false; ai.next = 0.35 + Math.random() * 0.4; ai.comboNext = Math.random() < 0.5 ? 'cross' : 'hook'; ai.chain = 1; } // 움찔하게 만든 뒤 바로 진짜를 넣는다
+        else if (ai.t >= ai.dur) { ai.st = 'strike'; ai.t = 0; try { this.swingSound('opp', 0.8); } catch (e) { /* */ } }
       } else if (ai.st === 'strike') {
         ai.w = 1; ai.k = Math.min(1, ai.t / 0.11); ai.lunge += ((out ? 0.3 : 0.2) - ai.lunge) * Math.min(1, dt * 30);
         if (ai.t >= 0.11) { ai.st = 'recover'; ai.t = 0; this.aiResolve(L); }
