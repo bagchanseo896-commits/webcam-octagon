@@ -101,7 +101,7 @@
   <label>상대 AI 단계 (상대가 공격해요. 두 손을 얼굴 높이로 올리면 막고, 숙이거나 옆으로 빠지면 피해요)</label>
   <select id="aiSel"><option value="off">연습: 상대가 공격 안 함</option><option value="easy">초급: 느리고 뻔한 단발</option><option value="mid">중급: 더 빠르고 가끔 연타</option><option value="hard">상급: 빠른 연타, 잘 안 멈춤</option></select>
   <label>이동 방식</label>
-  <select id="moveMode"><option value="mix">자동 거리 + 고개 기울이면 그쪽으로 돌아 나감</option><option value="step">실제 걸음 확대 (예전 방식)</option></select>
+  <select id="moveMode"><option value="mix">자동 거리 + 옆으로 한 발 옮기면 그쪽으로 돌아 나감</option><option value="step">실제 걸음 확대 (예전 방식)</option></select>
   <label>걸음 확대 <b id="vStep">2.5배</b></label>
   <input id="step" type="range" min="1" max="4" step="0.5" value="2.5" />
   <div style="color:var(--dim);font-size:12px">'실제 걸음 확대'일 때만 쓰여요. 움직인 거리를 이만큼 키워요.</div>
@@ -119,7 +119,7 @@
 <div id="calib"><div id="calibT"></div><div id="calibN"></div><div id="calibS">이 자리와 자세가 기준이 됩니다. 끝나면 주먹 연타로 들어가고, 크게 걸으면 이동해요.</div></div>
 <div id="msg" class="hud">
   <h1>🥊 웹캠 옥타곤</h1>
-  <p id="msgText">카메라에서 2~3m 떨어져 서면 화면 속 글러브가 내 손을 그대로 따라와요. 주먹을 뻗으면 글러브가 상대에게 날아가 맞아요.<br><b>이동</b>: 거리는 자동이에요. 고개를 옆으로 기울이면 그쪽으로 돌아 나가요. 한 팔을 머리 위로 쭉 들면 싸움 방식이 바뀌어요 (왼팔 = 아웃파이팅, 오른팔 = 압박, 키보드 1·2).<br><b>상대 공격</b>: 두 손을 얼굴 높이로 올리면 막고, 숙이거나 머리를 옆으로 빼면 피해요. 훅은 숙여야 피해요. 상대가 주먹을 거둘 때 치면 카운터. 난이도는 설정의 '상대 AI 단계'에서 (연습·초급·중급·상급).<br>라커룸에서 코치와 미트를 친 뒤 입장해서 경기를 시작해요. 바로 싸우려면 Enter(건너뛰기). 소리를 켜 두세요.</p>
+  <p id="msgText">카메라에서 2~3m 떨어져 서면 화면 속 글러브가 내 손을 그대로 따라와요. 주먹을 뻗으면 글러브가 상대에게 날아가 맞아요.<br><b>이동</b>: 거리는 자동이에요. 옆으로 한 발 옮기면(사이드 스텝) 그쪽으로 돌아 나가요. 한 팔을 머리 위로 쭉 들면 싸움 방식이 바뀌어요 (왼팔 = 아웃파이팅, 오른팔 = 압박, 키보드 1·2).<br><b>상대 공격</b>: 두 손을 얼굴 높이로 올리면 막고, 숙이거나 머리를 옆으로 빼면 피해요. 훅은 숙여야 피해요. 상대가 주먹을 거둘 때 치면 카운터. 난이도는 설정의 '상대 AI 단계'에서 (연습·초급·중급·상급).<br>라커룸에서 코치와 미트를 친 뒤 입장해서 경기를 시작해요. 바로 싸우려면 Enter(건너뛰기). 소리를 켜 두세요.</p>
   <label style="display:block;margin-bottom:12px;color:var(--dim);font-size:13px;pointer-events:auto"><input id="fingers" type="checkbox" checked /> 손가락·고개 방향까지 추적 (컴퓨터가 느리면 끄세요)</label>
   <div class="row"><button id="start">카메라로 시작</button><button id="demo" class="ghost">웹캠 없이 데모 보기</button></div>
 </div>
