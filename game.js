@@ -1759,6 +1759,8 @@
         const fl = rig.flash[part] + (part === 'head' ? (this.bruise || 0) * 0.05 : 0); // 맞을수록 얼굴이 붉게 달아오른다
         this.flashMats[part].emissive.setRGB(fl * 0.5, fl * 0.06, fl * 0.04);
       }
+      // 새 선수 모델은 몸 전체가 한 재질이다: 머리·몸 중 센 쪽만큼 살짝 붉어진다
+      if (this.oppGlb) { const fl = Math.max(rig.flash.head + (this.bruise || 0) * 0.04, rig.flash.body) * 0.6; this.oppGlb.sk.material.emissive && this.oppGlb.sk.material.emissive.setRGB(fl * 0.5, fl * 0.06, fl * 0.04); }
       if (preOn) {
         this.pre.placeOpp(opp, tt, adt);
       } else if (this.koT >= 0) {
