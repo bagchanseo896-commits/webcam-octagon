@@ -867,7 +867,7 @@
       const hz = this.moveMode !== 'step' ? Math.max(-0.1, Math.min(0.25, hd.z)) : hd.z;
       const S = this.tmpS || (this.tmpS = new T.Vector3());
       // 팔은 시점(카메라)에 붙여 그린다: 어깨는 화면 바로 아래에 있고, 가드를 올리면 글러브가 화면 아래쪽 양옆에 늘 보인다
-      const AA = this.armAnchor || (this.armAnchor = { x: 0.17, y: -0.2, z: -0.02 });
+      const AA = this.armAnchor || (this.armAnchor = { x: 0.17, y: -0.2, z: -0.07 });
       const cam = this.camera; cam.updateMatrixWorld();
       const E = this.tmpE || (this.tmpE = new T.Vector3()), H = this.tmpH || (this.tmpH = new T.Vector3());
       S.set(sx * AA.x, AA.y, AA.z);
@@ -1118,10 +1118,15 @@
         const key = side === 'left' ? 'leftHand' : 'rightHand', m = this.me[key], a = A[this.armSwap ? (side === 'left' ? 'right' : 'left') : side];
         const on = !!(m && m.has && m.hasD && m.seg.visible !== undefined && (m.end.visible || (m.hand && m.hand.g.visible)) && this.armModelOn !== false);
         a.mesh.visible = on;
-        if (!on) continue;
+        if (!on) { if (a.up) a.up.visible = a.el.visible = false; continue; }
         if (m.end) m.end.visible = false; if (m.hand) m.hand.g.visible = false; if (m.seg) m.seg.visible = false;
         const Y = (this.tmpY || (this.tmpY = new T.Vector3())).subVectors(m.pos, m.mid); const L = Y.length() || 1e-3; Y.multiplyScalar(1 / L);
-        const Z = (this.tmpZ || (this.tmpZ = new T.Vector3())).copy(up).addScaledVector(Y, -up.dot(Y)); if (Z.lengthSq() < 1e-5) Z.set(0, 0, 1); Z.normalize();
+        // 팔의 돌아간 정도(손등 방향) 기준: 화면 위쪽 + 내 쪽(뒤). 위쪽만 쓰면 팔뚝을 세웠을 때 기준이 팔뚝과 나란해져 팔이 홱 돌아가거나 떨린다
+        const back = (this.tmpBk || (this.tmpBk = new T.Vector3())).set(0, 0, 1).transformDirection(cam.matrixWorld);
+        const Z = (this.tmpZ || (this.tmpZ = new T.Vector3())).copy(up).addScaledVector(back, 0.85); Z.addScaledVector(Y, -Z.dot(Y)); if (Z.lengthSq() < 1e-4) Z.copy(up); Z.normalize();
+        { const zs = a.zs || (a.zs = { v: new T.Vector3(), has: false }), il = (this.tmpIl || (this.tmpIl = new T.Vector3())).copy(Z).transformDirection((this.tmpCI2 || (this.tmpCI2 = new T.Matrix4())).copy(cam.matrixWorld).invert());
+          if (!zs.has) { zs.v.copy(il); zs.has = true; } else zs.v.lerp(il, 0.25).normalize(); // 화면 기준으로 천천히 따라가게 해서 떨림을 없앤다
+          Z.copy(zs.v).transformDirection(cam.matrixWorld); Z.addScaledVector(Y, -Z.dot(Y)); if (Z.lengthSq() < 1e-4) Z.copy(up); Z.normalize(); }
         const X = (this.tmpX || (this.tmpX = new T.Vector3())).crossVectors(Y, Z);
         const M = a.mesh.matrix.makeBasis(X, Y, Z);
         const r = (this.armRoll && this.armRoll[side]) || 0;
@@ -1131,13 +1136,24 @@
         M.scale((this.tmpSc || (this.tmpSc = new T.Vector3())).set(w, sy, w));
         M.setPosition((this.tmpP0 || (this.tmpP0 = new T.Vector3())).copy(m.pos).addScaledVector(Y, -a.len * sy));
         a.mesh.matrixWorldNeedsUpdate = true;
+        // 위팔과 팔꿈치: 팔 모델은 팔뚝까지만 있어서, 어깨에서 팔꿈치까지를 같은 살색으로 이어 그린다. 이게 없으면 팔이 막대 하나로 보여 팔꿈치가 꺾이는 게 안 보인다
+        if (this.upperArmOn !== false) {
+          if (!a.up) { const um = new T.MeshStandardMaterial({ color: this.upperArmColor || 0x8e6248, roughness: 0.62, metalness: 0 });
+            a.up = new T.Mesh(new T.CylinderGeometry(0.047, 0.058, 1, 14, 1, false).translate(0, 0.5, 0), um); a.el = new T.Mesh(new T.SphereGeometry(0.05, 14, 10), um);
+            for (const q of [a.up, a.el]) { q.frustumCulled = false; q.castShadow = false; this.scene.add(q); } }
+          const el = this.tmpP0, ud = (this.tmpUd || (this.tmpUd = new T.Vector3())).subVectors(el, m.root), ul = ud.length() || 1e-3;
+          a.el.position.copy(el); a.up.position.copy(m.root);
+          a.up.quaternion.setFromUnitVectors((this.tmpUy || (this.tmpUy = new T.Vector3(0, 1, 0))), ud.multiplyScalar(1 / ul)); a.up.scale.set(1, ul, 1);
+          a.up.visible = a.el.visible = true;
+          if (m.seg2) m.seg2.visible = false; if (m.capE) m.capE.visible = false; if (m.capS) m.capS.visible = false; if (m.joint) m.joint.visible = false; if (m.cut) m.cut.visible = false;
+        }
         // 잔상: 실제 1인칭 영상처럼 빠르게 움직이는 팔은 흐려 보인다. 앞선 두 프레임의 자리에 옅은 팔을 겹쳐 그린다 (화면 기준 자리라 고개를 돌려도 번지지 않는다)
         if (this.armTrail !== false) {
           const gh = a.ghost || (a.ghost = [0.3, 0.15].map((op) => { const mt = a.mesh.material.clone(); mt.transparent = true; mt.opacity = op; mt.depthWrite = false; const gm = new T.Mesh(a.mesh.geometry, mt); gm.matrixAutoUpdate = false; gm.frustumCulled = false; gm.visible = false; gm.castShadow = false; this.scene.add(gm); return { mesh: gm, rel: new T.Matrix4(), has: false }; }));
           const inv = (this.tmpCamInv || (this.tmpCamInv = new T.Matrix4())).copy(cam.matrixWorld).invert();
           const rel = (this.tmpRel || (this.tmpRel = new T.Matrix4())).multiplyMatrices(inv, M);
           const dxm = rel.elements[12] - gh[0].rel.elements[12], dym = rel.elements[13] - gh[0].rel.elements[13], dzm = rel.elements[14] - gh[0].rel.elements[14];
-          const fast = gh[0].has && Math.hypot(dxm, dym, dzm) > (this.armTrailMin || 0.035);
+          const fast = gh[0].has && Math.hypot(dxm, dym, dzm) > (this.armTrailMin || 0.06);
           for (const g of gh) { g.mesh.visible = fast && g.has; if (g.mesh.visible) { g.mesh.matrix.multiplyMatrices(cam.matrixWorld, g.rel); g.mesh.matrixWorldNeedsUpdate = true; } }
           gh[1].rel.copy(gh[0].rel); gh[1].has = gh[0].has; gh[0].rel.copy(rel); gh[0].has = true;
         } else if (a.ghost) for (const g of a.ghost) g.mesh.visible = false;
@@ -1559,14 +1575,17 @@
     }
     // 그려질 글러브 위치: 추적 위치에서 목표로 빠르게 나가 닿고, 잠깐 붙었다가 돌아온다 (훅은 옆으로 돌고, 어퍼는 밑에서 올라온다)
     punchPos(side, pos) {
-      const p = this.pm[side], RET = 360;
+      const p = this.pm[side];
       if (!p) return pos;
+      const jab = p.kind === 'straight' && !p.over && side === (this.combat.stance === 'southpaw' ? 'right' : 'left');
+      const RET = jab ? 250 : p.kind === 'hook' ? 420 : 360; // 잽은 빠르게 튕겨 돌아오고, 훅은 몸이 돌아간 만큼 늦게 돌아온다
       const a = this.poseNow() - p.t0;
       let s, back = 0, q = 0; // back: 돌아오는 구간, q: 그 진행도
       if (!p.done) s = Math.pow(Math.min(1, a / Math.max(p.out, 125 * (p.settled ? 0 : 1), 1)), 1.4);
       else if (a < p.out + p.hold) s = 1;
       else { q = Math.min(1, (a - p.out - p.hold) / RET); s = 1; back = 1; }
       s = Math.max(0, Math.min(1, s));
+      p.s = back ? 1 - q : s; p.jab = jab;
       const tg = this.punchTarget(p);
       if (p.blocked || (!p.done && !p.miss && this.oppGuard && this.koT < 0 && !(this.pre && this.pre.active) && this.oppGuard.blocks(p))) tg.z += 0.16; // 상대 글러브에 걸려 얼굴 앞에서 멈춘다
       const r = { x: pos.x + (tg.x - pos.x) * s, y: pos.y + (tg.y - pos.y) * s, z: pos.z + (Math.min(tg.z, pos.z) - pos.z) * s };
@@ -1581,9 +1600,14 @@
         return r;
       }
       const sx = side === 'left' ? -1 : 1, arc = Math.sin(s * Math.PI);
-      if (p.kind === 'hook') r.x += sx * 0.2 * arc;
-      if (p.kind === 'upper') r.y -= 0.16 * arc;
-      if (p.over && p.kind === 'straight') r.y += 0.1 * arc; // 오버핸드는 위로 넘어 들어간다
+      // 기술마다 궤적이 확실히 다르다 (game.punchStyle=false 면 예전의 약한 차이)
+      const big = this.punchStyle !== false, cm = this.camera, add = (lx, ly, lz) => { const v = (this.tmpPS || (this.tmpPS = new this.T.Vector3())).set(lx, ly, lz).transformDirection(cm.matrixWorld); r.x += v.x * Math.hypot(lx, ly, lz); r.y += v.y * Math.hypot(lx, ly, lz); r.z += v.z * Math.hypot(lx, ly, lz); };
+      if (!big) { if (p.kind === 'hook') r.x += sx * 0.2 * arc; if (p.kind === 'upper') r.y -= 0.16 * arc; if (p.over && p.kind === 'straight') r.y += 0.1 * arc; return r; }
+      if (p.kind === 'hook') { add(sx * 0.42 * arc, 0, 0.2 * arc); add(-sx * 0.1 * s * s, 0, 0); } // 훅: 옆으로 크게 돌아서 가로로 들어가 중심을 지나친다
+      else if (p.kind === 'upper') { add(0, -0.34 * Math.pow(arc, 0.8), 0.16 * arc); } // 어퍼컷: 아래로 내렸다가 몸 가까이에서 위로 올려친다
+      else if (p.over) { add(sx * 0.14 * arc, 0.24 * arc, 0.06 * arc); } // 오버핸드: 크게 위로 넘겨 내리꽂는다
+      else if (!jab) { add(sx * 0.05 * arc, -0.03 * arc, -0.06 * s); } // 뒷손 스트레이트: 어깨가 돌아 들어가며 더 깊이 꽂힌다
+      // 잽은 그대로 일직선으로 짧고 빠르게
       return r;
     }
     // 막혔을 때: 글러브끼리 부딪히는 소리와 작은 흔들림만 있고 대미지는 없다
@@ -1861,7 +1885,11 @@
       // 내가 쓰러지면 시점이 무너져 바닥에서 올려다보다가, 일어나며 돌아온다
       this.downS = (this.downS || 0) + ((this.pko > 1.3 ? 1 : 0) - (this.downS || 0)) * (1 - Math.exp(-dt * (this.pko > 1.3 ? 5 : 2.4)));
       const dn = this.downS;
-      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) - 0.42 * this.koLook + pk.y + 0.12 * dn + (Math.random() - 0.5) * this.shake, rot.yaw + pk.x + (Math.random() - 0.5) * this.shake, rot.roll + pk.x * 0.6 + (pk.r || 0) + 1.32 * dn * (this.downSide || 1)); // 실제 1인칭 KO 영상처럼: 옆으로 누워 화면이 90도 가까이 돌아가고 상대의 발이 보인다
+      // 주먹을 낼 때 몸이 따라 도는 것: 잽은 거의 그대로, 뒷손 스트레이트는 어깨가 돌아 들어가고, 훅은 몸통이 크게 돌고, 어퍼컷은 숙였다가 솟는다
+      { let ty = 0, tp = 0, tr = 0; if (this.punchStyle !== false) for (const sd of ['left', 'right']) { const pp = this.pm[sd]; if (!pp) continue; const sx2 = sd === 'left' ? -1 : 1, e = Math.sin(Math.min(1, pp.s || 0) * Math.PI / 2);
+          if (pp.kind === 'hook') { ty += sx2 * 0.13 * e; tr += sx2 * 0.05 * e; } else if (pp.kind === 'upper') { tp += 0.07 * e; tr += sx2 * 0.03 * e; } else if (pp.over) { ty += sx2 * 0.08 * e; tp -= 0.05 * e; tr += sx2 * 0.05 * e; } else if (!pp.jab) { ty += sx2 * 0.075 * e; tr += sx2 * 0.03 * e; } else ty += sx2 * 0.012 * e; }
+        const tw = this.pTw || (this.pTw = { y: 0, p: 0, r: 0 }), kf = 1 - Math.exp(-dt * 22); tw.y += (ty - tw.y) * kf; tw.p += (tp - tw.p) * kf; tw.r += (tr - tw.r) * kf; }
+      cam.rotation.set(-rot.pitch - (mixMove ? 0.09 : 0) - 0.42 * this.koLook + pk.y + this.pTw.p + 0.12 * dn + (Math.random() - 0.5) * this.shake, rot.yaw + pk.x + this.pTw.y + (Math.random() - 0.5) * this.shake, rot.roll + pk.x * 0.6 + (pk.r || 0) + this.pTw.r + 1.32 * dn * (this.downSide || 1)); // 실제 1인칭 KO 영상처럼: 옆으로 누워 화면이 90도 가까이 돌아가고 상대의 발이 보인다
       this.fovKick = (this.fovKick || 0) * Math.exp(-dt * 9);
       cam.getWorldDirection(this.nearClip.normal);
       this.nearClip.constant = -(this.nearClip.normal.dot(cam.position) + (this.armMode !== 'old' ? -5 : NC)); // 방향으로 그리는 팔은 자르지 않는다 (어깨가 화면 밖 아래에 있다)
@@ -1939,6 +1967,9 @@
           m.pole.addScaledVector(dv, -m.pole.dot(dv));
           if (m.pole.lengthSq() < 1e-6) m.pole.set(0, -1, 0).addScaledVector(dv, dv.y);
           m.pole.normalize();
+          { const pp = l.arm && this.pm[l.side], ps = pp && this.punchStyle !== false ? (pp.s || 0) : 0; // 훅은 팔꿈치를 옆으로 들어 팔뚝이 가로로 눕고, 어퍼컷은 팔꿈치가 아래로 붙는다
+            if (ps > 0.02 && (pp.kind === 'hook' || pp.kind === 'upper')) { const sx2 = l.side === 'left' ? -1 : 1, want = this.tmpC.set(pp.kind === 'hook' ? sx2 : sx2 * 0.15, pp.kind === 'hook' ? 0.25 : -1, pp.kind === 'hook' ? 0.5 : 0.3).transformDirection(cam.matrixWorld);
+              want.addScaledVector(dv, -want.dot(dv)); if (want.lengthSq() > 1e-4) { m.pole.lerp(want.normalize(), Math.min(1, ps * 1.3)).normalize(); } } }
           // 어깨 끝은 절대 화면 안에 나오지 않게 한다: 눈보다 8cm 넘게 앞에 있으면 그만큼 뒤로 물리고 위팔이 그 사이를 잇는다
           const sa = this.tmpC.subVectors(m.root, cam.position).dot(this.nearClip.normal);
           if (sa > 0.08) {
