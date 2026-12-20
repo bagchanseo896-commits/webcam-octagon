@@ -403,10 +403,18 @@
         if (!S || this.mute) return;
         const u = new SpeechSynthesisUtterance(text);
         u.lang = 'ko-KR';
+        // 목소리 고르기: 사람처럼 들리는 음성(Natural/Online/Neural, 그다음 Google)을 먼저 쓴다. 아나운서·심판은 남성 음성, 코치는 다른 음성
         const v = (S.getVoices() || []).filter((x) => /ko/i.test(x.lang));
-        if (v.length) u.voice = v[who === 'coach' && v.length > 1 ? 1 : 0];
-        u.rate = who === 'ann' ? 0.92 : who === 'ref' ? 1.05 : 1.15;
-        u.pitch = who === 'ann' ? 0.7 : who === 'ref' ? 0.85 : 1.0;
+        const score = (x) => (/natural|neural/i.test(x.name) ? 4 : 0) + (/online/i.test(x.name) ? 2 : 0) + (/google/i.test(x.name) ? 1 : 0);
+        v.sort((p1, p2) => score(p2) - score(p1));
+        const male = v.filter((x) => /injoon|hyunsu|gookmin|bongjin|male|남/i.test(x.name)), natural = v.length && score(v[0]) >= 4;
+        if (v.length) {
+          if (who === 'coach') u.voice = (male[1] && score(male[1]) >= score(v[0]) - 1 ? male[1] : v.find((x) => x !== (male[0] || v[0]))) || v[0];
+          else u.voice = (male[0] && score(male[0]) >= score(v[0]) - 2 ? male[0] : v[0]);
+        }
+        // 기계 음성은 낮게 깔아야 덜 어색하고, 자연스러운 음성은 손대지 않는 편이 사람 같다
+        u.rate = who === 'ann' ? (natural ? 1.02 : 0.92) : who === 'ref' ? 1.08 : 1.15;
+        u.pitch = natural ? (who === 'ann' ? 0.95 : 1) : who === 'ann' ? 0.7 : who === 'ref' ? 0.85 : 1.0;
         u.volume = 1;
         if (who !== 'ann') S.cancel();
         S.speak(u);
@@ -522,6 +530,7 @@
       if (b && b.parentElement) b.parentElement.style.visibility = on ? '' : 'hidden';
     }
     start() {
+      try { if (root.speechSynthesis) root.speechSynthesis.getVoices(); } catch (e) { /* 음성 목록을 미리 불러 둔다 */ }
       this.hud(false);
       this.g.world.visible = false;
       this.locker.visible = true;
