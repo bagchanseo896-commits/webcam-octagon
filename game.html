@@ -21,6 +21,7 @@
   @keyframes koFade { 0% { transform:scale(1.25); opacity:0; } 5% { transform:scale(1); opacity:1; } 20% { transform:scale(1); opacity:1; } 30% { transform:translateY(-6vh) scale(0.4); opacity:0.95; } 100% { transform:translateY(-6vh) scale(0.4); opacity:0.9; } }
   .float { position:fixed; font-weight:900; font-size:30px; color:#fff1a8; text-shadow:0 2px 0 #000; pointer-events:none; transform:translate(-50%,-50%); animation:rise .8s ease-out forwards; white-space:nowrap; }
   .float.blocked { font-size:20px; color:#b9c4d6; }
+  .float.blocked.broke { font-size:30px; color:#ffd66b; font-weight:800; }
   .float.clean { color:#ffd23a; font-size:38px; }
   .float em { display:block; font-style:normal; font-size:17px; color:#ffd23a; letter-spacing:1px; }
   .float small { display:block; font-size:14px; color:#fff; text-align:center; }
@@ -164,11 +165,12 @@
       document.body.appendChild(el);
       setTimeout(() => el.remove(), 800);
     },
-    blocked: (sc) => {
+    blocked: (sc, broke) => {
       const el = document.createElement('div');
       el.className = 'float blocked';
       el.style.left = sc.x * 100 + '%'; el.style.top = 'calc(' + sc.y * 100 + '% - 11vh)';
-      el.textContent = '막힘';
+      el.textContent = broke ? '가드 깨짐!' : '막힘';
+      if (broke) el.classList.add('broke');
       document.body.appendChild(el);
       setTimeout(() => el.remove(), 700);
     },

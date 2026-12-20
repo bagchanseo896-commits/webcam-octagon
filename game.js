@@ -50,7 +50,13 @@
           if (zone === 'head' && this.mode !== 'high' && (nh >= 2 || damage >= 14)) { this.set('high', now, 2200 + Math.random() * 900, 260); this.hits = []; }
           else if (zone !== 'head' && this.mode !== 'low' && (nb >= 2 || damage >= 12)) { this.set('low', now, 2000 + Math.random() * 800, 260); this.hits = []; }
         },
-        onBlocked(now) { this.until = Math.max(this.until, now + 900); },
+        // 막아도 계속 두들기면 가드가 무너진다: 3초 안에 세 번 막으면 손이 풀려 잠깐 무방비가 된다
+        onBlocked(now) {
+          this.blk = (this.blk || []).filter((x) => now - x < 3000); this.blk.push(now);
+          if (this.blk.length >= 3) { this.blk = []; this.mode = 'mid'; this.pend = null; this.next = now + 3200; this.until = 0; G.dazeT = Math.max(G.dazeT || 0, 1.0); return true; }
+          this.until = Math.max(this.until, now + 500);
+          return false;
+        },
         tick(dt, now, active) {
           if (!active || (G.dazeT || 0) > 0) { this.mode = 'mid'; this.pend = null; }
           else {
@@ -864,12 +870,13 @@
     }
     // 막혔을 때: 글러브끼리 부딪히는 소리와 작은 흔들림만 있고 대미지는 없다
     onBlock(b) {
-      this.oppGuard.onBlocked(this.poseNow());
+      const broke = this.oppGuard.onBlocked(this.poseNow());
       this.shake = Math.max(this.shake, 0.006);
       this.rig.body.vy += 1.2 * b.power; this.rig.head.vy += 0.8 * b.power;
       this.impactFx(b.point, 0.25, true);
       try { const ac = this.initAudio(); if (ac) { const now = ac.currentTime, v = 0.3 + 0.4 * b.power; this.burst(900, 0.8, 0.05, 0.7 * v, 'bandpass', now); this.burst(260, 0.7, 0.07, 0.6 * v, 'lowpass', now); } } catch (e) { /* */ }
-      if (this.ui.blocked) this.ui.blocked(this.project(b.point));
+      if (this.ui.blocked) this.ui.blocked(this.project(b.point), broke);
+      if (broke) { this.cheer(0.5); this.shake = Math.max(this.shake, 0.015); this.foot.back = Math.max(this.foot.back, 0.15); }
       this.stats.blocked = (this.stats.blocked || 0) + 1;
     }
     // 맞는 순간의 섬광: 닿은 자리에서 짧게 번쩍인다
