@@ -379,9 +379,9 @@
       let el = this.el.tape;
       if (!el) {
         el = this.el.tape = document.createElement('div');
-        el.style.cssText = 'position:absolute;left:50%;top:9%;transform:translateX(-50%);min-width:min(60vw,560px);background:rgba(8,9,12,.82);border-top:3px solid #c9a24a;color:#fff;font-family:inherit;opacity:0;transition:opacity .5s;pointer-events:none;padding:10px 18px 12px';
+        el.style.cssText = 'position:absolute;right:2%;top:8%;min-width:min(36vw,430px);background:rgba(8,9,12,.82);border-top:3px solid #c9a24a;color:#fff;font-family:inherit;opacity:0;transition:opacity .5s;pointer-events:none;padding:10px 18px 12px';
         const rows = [['MARCUS STEEL', '', 'YOU'], ['18승 3패', '전적', '0승 0패'], ['188cm', '신장', '-'], ['92.9kg', '계체', '93.0kg 이하'], ['193cm', '리치', '-'], ['오소독스', '스탠스', this.g.combat.stance === 'southpaw' ? '사우스포' : '오소독스'], ['노스윈드 짐', '소속', '픽셀 짐']];
-        el.innerHTML = '<div style="text-align:center;font-weight:800;letter-spacing:.2em;font-size:clamp(11px,1.2vw,15px);color:#c9a24a;margin-bottom:6px">TALE OF THE TAPE · 라이트헤비급</div>' + rows.map((r, i) => `<div style="display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center;padding:3px 0;font-size:${i ? 'clamp(12px,1.5vw,18px)' : 'clamp(15px,2vw,24px)'};font-weight:${i ? 600 : 900}"><span style="text-align:right;color:${i ? '#fff' : '#6f9bff'}">${r[0]}</span><span style="color:#9aa3b2;font-size:.75em;min-width:4em;text-align:center">${r[1]}</span><span style="text-align:left;color:${i ? '#fff' : '#ff6a5c'}">${r[2]}</span></div>`).join('');
+        el.innerHTML = '<div style="text-align:center;font-weight:800;letter-spacing:.2em;font-size:clamp(11px,1.2vw,15px);color:#c9a24a;margin-bottom:6px">TALE OF THE TAPE · 라이트헤비급</div>' + rows.map((r, i) => `<div style="display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center;padding:3px 0;font-size:${i ? 'clamp(11px,1.25vw,16px)' : 'clamp(13px,1.6vw,20px)'};font-weight:${i ? 600 : 900}"><span style="text-align:right;color:${i ? '#fff' : '#6f9bff'}">${r[0]}</span><span style="color:#9aa3b2;font-size:.75em;min-width:4em;text-align:center">${r[1]}</span><span style="text-align:left;color:${i ? '#fff' : '#ff6a5c'}">${r[2]}</span></div>`).join('');
         this.el.lower.parentNode.appendChild(el);
       }
       el.style.opacity = on ? 1 : 0;
