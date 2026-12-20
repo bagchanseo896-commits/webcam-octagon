@@ -654,7 +654,19 @@
       for (const [side, S, E, W] of [['left', 11, 13, 15], ['right', 12, 14, 16]]) {
         const a = this.adir[side] || (this.adir[side] = { ok: false, fu: [0, 1, 2].map(() => new OE(1, 4)), ff: [0, 1, 2].map(() => new OE(1.2, 5)), up: [0, -1, 0], fo: [0, 0.4, -0.9], lost: 0 });
         const ok = vis(S) > 0.5 && vis(E) > 0.12 && vis(W) > 0.12;
-        if (!ok) { a.lost += dt; if (a.lost > 0.6) a.ok = false; continue; }
+        if (!ok) {
+          // 팔을 놓치면 사라지게 두지 않고 가드 자세로 천천히 돌아간다 (화면 밖으로 나가도 내 팔은 늘 보인다)
+          a.lost += dt;
+          if (a.lost > 0.3) {
+            const sx = side === 'left' ? -1 : 1, k = 1 - Math.exp(-dt * 5);
+            const ru = [sx * 0.22, -0.9, -0.37], rf = [-sx * 0.3, 0.62, -0.72];
+            const mix = (cur, r) => { const v = cur.map((c, i) => c + (r[i] - c) * k), n = Math.hypot(...v) || 1; return v.map((x) => x / n); };
+            a.up = mix(a.up, ru); a.fo = mix(a.fo, rf); a.ok = true; a.rest = true;
+            for (const f of a.fu.concat(a.ff)) { f.x = null; f.dx = 0; }
+          }
+          continue;
+        }
+        a.rest = false;
         a.lost = 0;
         const u = dirOf(S, E), f = dirOf(E, W);
         const fu = u.map((v, i) => a.fu[i].filter(v, dt)), fo = f.map((v, i) => a.ff[i].filter(v, dt));
@@ -746,7 +758,7 @@
     // 주먹 한 번을 시작한다. kind가 null이면 종류는 곧 정해진다(발동 판정). 같은 손이 이미 나가 있으면 무시한다
     startPunch(side, kind, height, power, t) {
       const cur = this.pm[side];
-      if (cur && t - cur.t0 < 420) return false;
+      if (cur && (!cur.done || t - cur.t0 < 240)) return false; // 앞 주먹이 닿고 돌아오는 중이면 같은 손으로 바로 다시 낼 수 있다 (더블 잽)
       const mv = this.mv;
       mv.X = Math.min(2.5, mv.X + 0.45);
       mv.throws = mv.throws.filter((x) => t - x < 1600); mv.throws.push(t);
@@ -1067,7 +1079,7 @@
       // 내 시점
       const cam = this.camera;
       const mixMove = this.moveMode !== 'step';
-      const hx = o ? o.head.x : 0, hy = o ? o.head.y : 0;
+      const hx = o ? o.head.x : 0, hy = o ? (mixMove ? Math.max(-0.4, Math.min(0.12, o.head.y)) : o.head.y) : 0; // 숙이는 깊이는 40cm까지만 (화면 밖으로 몸이 나가도 바닥까지 꺼지지 않게)
       // 섞은 이동에서는 몸을 숙이거나 젖힌 만큼만 시점이 움직이고, 실제 위치 이동은 moveTick이 맡는다
       // 서 있는 자리가 바뀌면 그 자리가 새 기준이 된다: 머리 앞뒤 값은 2.5초 평균에서 벗어난 만큼만 쓴다 (뒤로 물러선 채로 있어도 계속 멀리 있지 않게)
       if (o && mixMove) this.hz0 = this.hz0 === undefined ? o.head.z : this.hz0 + (o.head.z - this.hz0) * (1 - Math.exp(-dt / 2.5));
@@ -1117,7 +1129,8 @@
       // 내 손과 발
       for (const key in this.me) {
         const m = this.me[key], l = o && o.limbs[key];
-        const show = !!(l && l.visible && (l.arm || l.pos.y > -EYE + 0.3));
+        const dirArm = !!(l && l.arm && this.armMode !== 'old' && this.adir && this.adir[l.side] && this.adir[l.side].ok);
+        const show = !!(l && (l.visible || dirArm) && (l.arm || l.pos.y > -EYE + 0.3));
         m.end.visible = m.seg.visible = m.seg2.visible = m.joint.visible = show;
         if (m.capE) m.capE.visible = m.capS.visible = show;
         if (!show) { m.has = false; m.hasD = false; if (m.hand) m.hand.g.visible = false; if (m.cut) m.cut.visible = false; continue; }
@@ -1198,7 +1211,7 @@
           // 팔꿈치가 눈 가까이 있으면 위팔은 거의 다 잘려 조각만 남는다: 그럴 때는 위팔을 아예 그리지 않는다
           const ahead = this.tmpC.subVectors(m.mid, cam.position).dot(this.nearClip.normal);
           m.seg2.visible = m.hasD || ahead > NC + 0.1;
-          m.capS.visible = m.seg2.visible && !m.hasD; // 방향으로 그린 팔은 어깨가 화면 바로 밑이라 어깨 끝을 그리지 않는다
+          m.capS.visible = m.seg2.visible && !m.hasD && this.armMode === 'old'; // 방향으로 그린 팔은 어깨가 화면 바로 밑이라 어깨 끝을 그리지 않는다
           m.capE.visible = m.hasD || ahead > NC + 0.02;
           // 위팔이 잘리는 면에 단면을 놓는다
           m.cut.visible = false;
