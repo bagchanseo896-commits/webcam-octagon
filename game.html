@@ -264,7 +264,13 @@
     game.calibrate(4);
     // 처음 한 번은 라커룸부터 보여 주고, 그 뒤로는 바로 경기로 들어간다 (다시 보려면 '라커룸부터 다시' 버튼)
     let seenPre = false; try { seenPre = localStorage.getItem('pfcSeenPre') === '1'; localStorage.setItem('pfcSeenPre', '1'); } catch (e) { /* 저장소를 못 써도 된다 */ }
-    if (game.pre && !game.pre.phase && !/fight/.test(location.hash)) { game.pre.start(); if (seenPre) game.pre.finish(false); }
+    if (game.pre && !game.pre.phase && !/fight/.test(location.hash)) {
+      game.pre.start();
+      if (seenPre) { // 바로 경기: 자세 맞추기가 끝나는 때에 맞춰 공이 울린다
+        game.pre.finish(false);
+        setTimeout(() => { const p = game.pre; try { p.caption('FIGHT!', ''); p.speak('파이트!', 'ref'); p.bell(1); p.roar(1, 3); setTimeout(() => p.caption('', ''), 1400); } catch (e) { /* 소리가 없어도 경기는 시작된다 */ } }, 4200);
+      }
+    }
   }
   function camStep(now) {
     if (video.currentTime === lastVideoTime) return;

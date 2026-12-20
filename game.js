@@ -731,7 +731,7 @@
       const side = e.side, key = side === 'left' ? 'leftHand' : 'rightHand';
       if (e.type === 'start') {
         const l = o.limbs[key];
-        this.startPunch(side, null, l && l.pos.y < -0.2 ? 'body' : 'head', 0.6, t);
+        if (this.startPunch(side, null, l && l.pos.y < -0.2 ? 'body' : 'head', e.power || 0.6, t)) this.pm[side].fwd = /[zr]/.test(e.why || ''); // 앞으로 뻗는 게 분명하면 종류가 정해지길 기다리지 않고 바로 맞힌다
         return;
       }
       const p = this.pm[side];
@@ -741,7 +741,7 @@
       }
       if (!p || p.done || p.settled) return;
       p.kind = e.kind; p.height = e.height; p.power = e.power; p.settled = true;
-      if (!p.done) p.out = e.kind === 'straight' ? 95 : 125;
+      if (!p.done) p.out = e.kind === 'straight' ? 80 : 115;
     }
     // 주먹 한 번을 시작한다. kind가 null이면 종류는 곧 정해진다(발동 판정). 같은 손이 이미 나가 있으면 무시한다
     startPunch(side, kind, height, power, t) {
@@ -751,7 +751,7 @@
       mv.X = Math.min(2.5, mv.X + 0.45);
       mv.throws = mv.throws.filter((x) => t - x < 1600); mv.throws.push(t);
       if (mv.throws.length >= 4) { mv.throws = []; this.foot.back = Math.max(this.foot.back, 0.2 + Math.random() * 0.15); } // 연타를 맞으면 상대가 물러난다
-      this.pm[side] = { t0: t, side, key: side === 'left' ? 'leftHand' : 'rightHand', kind: kind || 'straight', height, power, out: kind && kind !== 'straight' ? 125 : 95, hold: 0, settled: !!kind, done: false };
+      this.pm[side] = { t0: t, side, key: side === 'left' ? 'leftHand' : 'rightHand', kind: kind || 'straight', height, power, out: kind && kind !== 'straight' ? 115 : 80, hold: 0, settled: !!kind, done: false };
       this.swingSound && this.swingSound(side, power);
       return true;
     }
@@ -809,7 +809,7 @@
         if (!p) continue;
         const a = now - p.t0;
         if (a > p.out + p.hold + 240) { this.pm[side] = null; continue; }
-        if (p.done || a < p.out || (!p.settled && a < 125)) continue;
+        if (p.done || a < p.out || (!p.settled && !p.fwd && a < 125)) continue;
         p.done = true; p.out = a; // 지금이 닿는 순간
         if (locker) continue; // 라커룸 미트는 prefight가 맡는다
         const tg = this.punchTarget(p);

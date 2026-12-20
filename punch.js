@@ -116,7 +116,7 @@
             u.armed = false; u.last = t; u.top = b; u.vr0 = u.vr;
             u.pending = { t, x0: h0.x, y0: h0.y, wy0: h0.wy, wz0: h0.wz, t0: h0.t, peakV: u.vz, lowest: sy, highest: sy, rising: rising && !(fast && b > this.need(u)) };
             u.why = (u.vz > w.speed ? 'z' : '') + (u.vopen > w.open && u.vz > w.speed * 0.35 ? 'o' : '') + (swing ? 's' : '') + (u.vr > w.extend ? 'r' : '') + (rising ? 'u' : '') + (hookSw ? 'h' : '');
-            out.push({ type: 'start', side, t, why: u.why });
+            out.push({ type: 'start', side, t, why: u.why, power: Math.max(0.3, Math.min(1, (Math.max(u.vz, 0) / 3.2) * 0.75 + 0.2)) });
           }
           if (u.pending) {
             const p = u.pending;
