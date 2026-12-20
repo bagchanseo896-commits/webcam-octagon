@@ -735,6 +735,42 @@
         }
       }
     }
+    // 선수 모델(fighter.glb)의 다리를 떼어 1인칭 킥 다리로 쓴다: 허벅지(반바지 포함)와 정강이+발을 뼈 가중치로 갈라 굳은 조각으로 만든다.
+    // 조각마다 위쪽 관절을 원점, 아래 관절 쪽을 +Y로 맞춰 두고, 발끝이 향하는 쪽(앞)을 기억해 둔다
+    buildLegPieces(sk) {
+      const T = this.T, g0 = sk.geometry, P = g0.attributes.position, SI = g0.attributes.skinIndex, SW = g0.attributes.skinWeight, idx = g0.index;
+      const bones = sk.skeleton.bones, inv = sk.skeleton.boneInverses;
+      const bi = (n) => bones.findIndex((b) => b.name.replace(/^mixamorig:?/, '') === n);
+      const bp = (i) => new T.Vector3().setFromMatrixPosition(inv[i].clone().invert());
+      const dom = new Int16Array(P.count);
+      for (let v = 0; v < P.count; v++) { let best = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = SW.getComponent(v, k); if (w > bw) { bw = w; best = SI.getComponent(v, k); } } dom[v] = best; }
+      const unit = 1.86 / (bp(bi('Head')).distanceTo(bp(bi('LeftFoot'))) * 1.1);
+      const mat = (Array.isArray(sk.material) ? sk.material[0] : sk.material).clone();
+      const out = { unit };
+      for (const [side, S] of [['left', 'Left'], ['right', 'Right']]) {
+        const iU = bi(S + 'UpLeg'), iL = bi(S + 'Leg'), iF = bi(S + 'Foot'), iT = bi(S + 'ToeBase');
+        if (iU < 0 || iL < 0 || iF < 0) return false;
+        const lower = new Set([iL, iF]); bones.forEach((b, i) => { if (new RegExp('^(mixamorig:?)?' + S + 'Toe').test(b.name)) lower.add(i); });
+        const pU = bp(iU), pL = bp(iL), pF = bp(iF), toe = iT >= 0 ? bp(iT).sub(pF) : new T.Vector3(1, 0, 0);
+        const make = (set, A, B) => {
+          const tris = [];
+          for (let i = 0; i < idx.count; i += 3) { const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2); if ((set.has(dom[a]) ? 1 : 0) + (set.has(dom[b]) ? 1 : 0) + (set.has(dom[c]) ? 1 : 0) >= 2) tris.push(a, b, c); }
+          const g = new T.BufferGeometry();
+          for (const k of ['position', 'normal', 'uv']) if (g0.attributes[k]) g.setAttribute(k, g0.attributes[k].clone());
+          g.setIndex(tris);
+          const dir = B.clone().sub(A), len = dir.length(); dir.normalize();
+          const q = new T.Quaternion().setFromUnitVectors(dir, new T.Vector3(0, 1, 0));
+          g.translate(-A.x, -A.y, -A.z); g.applyQuaternion(q);
+          const front = toe.clone().applyQuaternion(q); front.y = 0; if (front.lengthSq() < 1e-8) front.set(0, 0, 1); front.normalize();
+          const mesh = new T.Mesh(g, mat); mesh.frustumCulled = false; mesh.visible = false; mesh.matrixAutoUpdate = false; mesh.castShadow = false;
+          this.scene.add(mesh);
+          return { mesh, len: len * unit, front };
+        };
+        out[side] = { thigh: make(new Set([iU]), pU, pL), shin: make(lower, pL, pF) };
+      }
+      this.legGlb = out;
+      return true;
+    }
     // 다리가 화면에 안 잡히는 킥(카메라가 허벅지에서 잘릴 때): 내 다리를 화면 아래에서 차올라오는 모양으로 그린다 (허벅지·정강이·발)
     cropLegTick() {
       const T = this.T, cam = this.camera;
@@ -747,6 +783,8 @@
       }
       const C = this.cropLeg;
       let k = null; for (const sd of ['left', 'right']) if (this.km[sd] && this.km[sd].crop) k = this.km[sd];
+      const LG = this.legGlb;
+      if (LG) for (const sd of ['left', 'right']) { LG[sd].thigh.mesh.visible = false; LG[sd].shin.mesh.visible = false; }
       if (!k) { C.thigh.visible = C.shin.visible = C.foot.visible = false; return; }
       const sx = k.side === 'left' ? -1 : 1;
       cam.updateMatrixWorld();
@@ -757,6 +795,34 @@
       const K = this.tmpLK || (this.tmpLK = new T.Vector3());
       if (k.type === 'knee') { K.copy(F); F.set(K.x + sx * 0.02, K.y - 0.36, K.z + 0.12); }
       else { K.lerpVectors(Hp, F, 0.5); K.x += sx * 0.32; K.y -= 0.04; }
+      if (LG && this.legModelOn !== false) {
+        // 선수 모델의 다리: 골반 -> 무릎 -> 발목을 실제 다리 길이로 풀고 조각을 맞춰 놓는다
+        const G = LG[k.side], L1 = G.thigh.len, L2 = G.shin.len;
+        C.thigh.visible = C.shin.visible = C.foot.visible = false;
+        if (k.type !== 'knee') {
+          const dv = this.tmpA.subVectors(F, Hp); let d = dv.length() || 1e-3; dv.multiplyScalar(1 / d);
+          const maxR = (L1 + L2) * 0.985;
+          if (d > maxR) { Hp.addScaledVector(dv, d - maxR); d = maxR; } // 멀면 골반이 따라 나간다
+          const pole = this.tmpB.set(sx * 0.6, 0.8, 0).transformDirection(cam.matrixWorld); pole.addScaledVector(dv, -pole.dot(dv)).normalize();
+          const ax = (L1 * L1 - L2 * L2 + d * d) / (2 * d), hh = Math.sqrt(Math.max(0, L1 * L1 - ax * ax));
+          K.copy(Hp).addScaledVector(dv, ax).addScaledVector(pole, hh);
+        }
+        const hint = (this.tmpLHint || (this.tmpLHint = new T.Vector3())), Y = this.tmpLY || (this.tmpLY = new T.Vector3()), X = this.tmpLX || (this.tmpLX = new T.Vector3()), Z = this.tmpLZ || (this.tmpLZ = new T.Vector3());
+        const Mw = this.tmpLMw || (this.tmpLMw = new T.Matrix4()), Ml = this.tmpLMl || (this.tmpLMl = new T.Matrix4());
+        const put = (pc, a, b) => {
+          Y.subVectors(b, a); const L = Y.length() || 1e-3; Y.multiplyScalar(1 / L);
+          hint.set(0, 1, -0.5).transformDirection(cam.matrixWorld); // 무릎·정강이 앞면은 위(와 조금 앞)를 본다
+          Z.copy(hint).addScaledVector(Y, -hint.dot(Y)); if (Z.lengthSq() < 1e-6) Z.set(0, 0, -1).transformDirection(cam.matrixWorld); Z.normalize();
+          X.crossVectors(Y, Z);
+          Mw.makeBasis(X, Y, Z);
+          const f = pc.front; Ml.makeBasis(X.set(0, 1, 0).cross(f), Y.set(0, 1, 0), f).transpose(); // 조각의 (옆, 축, 앞) -> 표준 축
+          Mw.multiply(Ml);
+          const u = LG.unit; Mw.scale(X.set(u, u * L / pc.len, u)); Mw.setPosition(a);
+          pc.mesh.matrix.copy(Mw); pc.mesh.visible = true;
+        };
+        put(G.thigh, Hp, K); put(G.shin, K, F);
+        return;
+      }
       const seg = (m, a, b) => { const d = this.tmpA.subVectors(b, a), L = d.length() || 1e-3; m.position.copy(a); m.quaternion.setFromUnitVectors(this.tmpB.set(0, 1, 0), d.multiplyScalar(1 / L)); m.scale.set(1, L / m.userData.len, 1); m.visible = true; };
       seg(C.thigh, Hp, K); seg(C.shin, K, F);
       C.foot.position.copy(F); C.foot.quaternion.copy(C.shin.quaternion); C.foot.visible = true;
@@ -925,6 +991,7 @@
       opp.traverse((c) => { if (!mine.has(c) && (c.isSkinnedMesh || c.isMesh)) { c.visible = false; (this.oppOld || (this.oppOld = [])).push(c); } });
       if (this.oppEyes) for (const e of this.oppEyes) e.visible = false;
       this.oppGlb = { model, sk, pairs, bind };
+      try { this.buildLegPieces(sk); } catch (e) { console.warn('다리 모델', e); }
       return true;
     }
     oppGlbTick() {
