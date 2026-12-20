@@ -1026,6 +1026,8 @@
     // 막혔을 때: 글러브끼리 부딪히는 소리와 작은 흔들림만 있고 대미지는 없다
     onBlock(b) {
       const broke = this.oppGuard.onBlocked(this.poseNow());
+      // 막고 바로 받아친다 (중급·상급): 실제 선수처럼 내 주먹이 돌아가는 틈을 노린다
+      { const L = AI_LEVELS[this.ai.level]; if (L && !broke && this.ai.st === 'idle' && Math.random() < L.combo * 1.2) { this.ai.next = Math.min(this.ai.next, 0.22); this.ai.comboNext = Math.random() < 0.5 ? 'cross' : 'hook'; } }
       // 막혀도 주먹의 무게는 전해진다: 가드째로 고개가 밀리고 살짝 물러난다
       this.shake = Math.max(this.shake, 0.007 + 0.007 * b.power);
       this.rig.body.vy += 2.2 * b.power; this.rig.head.vy += 2.8 * b.power;
@@ -1585,7 +1587,11 @@
           if (!this.inc) {
             const gm = new T.MeshPhysicalMaterial({ color: 0x1b46c4, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.28 });
             const am = new T.MeshStandardMaterial({ color: 0xb98a6c, roughness: 0.7 });
-            const g = new T.Mesh(new T.SphereGeometry(1, 20, 14), gm); g.scale.set(0.084, 0.08, 0.09);
+            const g = new T.Group();
+            { const ball = new T.Mesh(new T.SphereGeometry(1, 20, 14), gm); ball.scale.set(0.078, 0.07, 0.085); g.add(ball);
+              const kn = new T.Mesh(new T.CapsuleGeometry(0.034, 0.085, 6, 12), gm); kn.rotation.z = Math.PI / 2; kn.position.set(0, 0.022, 0.05); g.add(kn);
+              const th = new T.Mesh(new T.SphereGeometry(0.034, 12, 10), gm); th.position.set(0.062, -0.012, 0.025); g.add(th);
+              const cuff = new T.Mesh(new T.CylinderGeometry(0.047, 0.052, 0.09, 16), new T.MeshStandardMaterial({ color: 0x0c1c4d, roughness: 0.6 })); cuff.rotation.x = Math.PI / 2; cuff.position.z = -0.1; g.add(cuff); }
             const a = new T.Mesh(new T.CylinderGeometry(0.036, 0.046, 1, 14), am);
             g.visible = a.visible = false; this.world.add(g, a);
             this.inc = { g, a, s: new T.Vector3(), p: new T.Vector3(), up: new T.Vector3(0, 1, 0), d: new T.Vector3() };
