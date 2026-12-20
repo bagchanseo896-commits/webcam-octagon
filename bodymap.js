@@ -284,7 +284,9 @@
       headF.z = this.headZ = this.headZ === undefined || this.headZ === null ? head.z : this.headZ + (head.z - this.headZ) * Math.min(1, dt / stepTau);
 
       // ---- 팔·다리 ----
-      const out = { t, head: headF, headRot, limbs: {}, legsVisible: ok(P.lAnkle) && ok(P.rAnkle) && ok(P.lKnee) && ok(P.rKnee) };
+      // 발목·무릎이 화면 밖이면 추정값일 뿐이다: 그런 다리로는 킥을 만들지 않는다 (서 있기만 해도 킥이 나가던 원인)
+      const inFrame = (i) => raw[i].y < 0.985 && raw[i].y > 0 && raw[i].x > 0.01 && raw[i].x < 0.99;
+      const out = { t, head: headF, headRot, limbs: {}, legsVisible: ok(P.lAnkle) && ok(P.rAnkle) && ok(P.lKnee) && ok(P.rKnee) && inFrame(P.lAnkle) && inFrame(P.rAnkle) && inFrame(P.lKnee) && inFrame(P.rKnee) };
       for (const key in LIMBS) {
         const L = LIMBS[key];
         // 손이 얼굴 가까이 가면 손목이 잘 안 보인다고 나오지만 위치 추정은 계속 쓸 만하다.

@@ -125,7 +125,7 @@
         this.width3d += (Math.max(w3, this.width3d * 0.9) - this.width3d) * ema(1500);
       }
       const U = this.U = Math.max(this.scale * this.width3d, 0.02);
-      const legs = this.legsVisible = hipsOk && [P.lKnee, P.rKnee, P.lAnkle, P.rAnkle].every((i) => this.ok(raw, i));
+      const legs = this.legsVisible = hipsOk && [P.lKnee, P.rKnee, P.lAnkle, P.rAnkle].every((i) => this.ok(raw, i) && raw[i].y < 0.985 && raw[i].y > 0 && raw[i].x > 0.01 && raw[i].x < 0.99); // 화면 밖 다리는 추정값이라 킥으로 보지 않는다
       const f = this.frameFeat(lm, world, U, legs, false), fm = this.frameFeat(lm, world, U, legs, true);
       this.buf.push({ t, f, fm });
       while (this.buf.length > 2 && t - this.buf[1].t > K * STEP + 40) this.buf.shift();

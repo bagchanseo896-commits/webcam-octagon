@@ -374,6 +374,18 @@
       if (text !== undefined) { c.textContent = text || ''; c.style.opacity = text ? 1 : 0; }
       if (sub !== undefined) { s.textContent = sub || ''; s.style.opacity = sub ? 1 : 0; }
     }
+    // 두 선수 비교표 (계체 기록처럼 가운데에 띄운다)
+    tape(on) {
+      let el = this.el.tape;
+      if (!el) {
+        el = this.el.tape = document.createElement('div');
+        el.style.cssText = 'position:absolute;left:50%;top:9%;transform:translateX(-50%);min-width:min(60vw,560px);background:rgba(8,9,12,.82);border-top:3px solid #c9a24a;color:#fff;font-family:inherit;opacity:0;transition:opacity .5s;pointer-events:none;padding:10px 18px 12px';
+        const rows = [['MARCUS STEEL', '', 'YOU'], ['18승 3패', '전적', '0승 0패'], ['188cm', '신장', '-'], ['92.9kg', '계체', '93.0kg 이하'], ['193cm', '리치', '-'], ['오소독스', '스탠스', this.g.combat.stance === 'southpaw' ? '사우스포' : '오소독스'], ['노스윈드 짐', '소속', '픽셀 짐']];
+        el.innerHTML = '<div style="text-align:center;font-weight:800;letter-spacing:.2em;font-size:clamp(11px,1.2vw,15px);color:#c9a24a;margin-bottom:6px">TALE OF THE TAPE · 라이트헤비급</div>' + rows.map((r, i) => `<div style="display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center;padding:3px 0;font-size:${i ? 'clamp(12px,1.5vw,18px)' : 'clamp(15px,2vw,24px)'};font-weight:${i ? 600 : 900}"><span style="text-align:right;color:${i ? '#fff' : '#6f9bff'}">${r[0]}</span><span style="color:#9aa3b2;font-size:.75em;min-width:4em;text-align:center">${r[1]}</span><span style="text-align:left;color:${i ? '#fff' : '#ff6a5c'}">${r[2]}</span></div>`).join('');
+        this.el.lower.parentNode.appendChild(el);
+      }
+      el.style.opacity = on ? 1 : 0;
+    }
     lower(corner, name, note) {
       const l = this.el.lower;
       if (!corner) { l.style.opacity = 0; l.style.transform = 'translateX(-30px)'; return; }
@@ -549,7 +561,7 @@
       this.extra.visible = true;
       this.follow.intensity = 0;
       this.caption('', '');
-      this.lower(null);
+      if (this.el.tape) this.el.tape.style.opacity = 0; this.lower(null);
       this.el.fade.style.opacity = 0;
       this.el.skip.style.display = 'none';
       this.hud(true);
@@ -578,7 +590,7 @@
       const s = this.oppS || (this.oppS = { x: 0, z: -4.2, tz: -4.2, tx: 0 });
       s.x += (s.tx - s.x) * Math.min(1, dt * 2.2);
       s.z += (s.tz - s.z) * Math.min(1, dt * 2.2);
-      const bounce = this.phase === 'cage' && this.t < 9 ? Math.abs(Math.sin(tt * 4.2)) * 0.05 : Math.sin(tt * 2.2) * 0.012;
+      const bounce = this.phase === 'cage' && this.t < 21 ? Math.abs(Math.sin(tt * 4.2)) * 0.05 : Math.sin(tt * 2.2) * 0.012;
       opp.position.set(s.x, bounce, s.z);
       opp.rotation.z = 0; opp.rotation.x = 0;
       const cl = this.g.camLocal;
@@ -663,7 +675,7 @@
       if (this.phase === 'cage' && this.touchOpen && !this.touched) {
         for (const key of ['leftHand', 'rightHand']) {
           const l = limbs[key];
-          if (l && l.visible && l.pos.z < -0.42 && Math.abs(l.pos.x) < 0.35 && l.pos.y > -0.55) { this.touched = true; this.padPop(0.3); this.caption('글러브 터치', ''); this.roar(0.6, 1.5); setTimeout(() => { this.oppReach = 0; }, 700); if (this.t < 16.6) this.t = 16.6; break; }
+          if (l && l.visible && l.pos.z < -0.42 && Math.abs(l.pos.x) < 0.35 && l.pos.y > -0.55) { this.touched = true; this.padPop(0.3); this.caption('글러브 터치', ''); this.roar(0.6, 1.5); setTimeout(() => { this.oppReach = 0; }, 700); if (this.t < 28.6) this.t = 28.6; break; }
         }
       }
     }
@@ -751,50 +763,55 @@
         if (t > 0.8) f.style.background = '#000';
         if (t < 0.1) { this.caption('', ''); this.follow.intensity = 90; if (this.flash) { this.flash.base = 14; this.flashBurst(60); } }
         // 경로: 게이트 → 통로 → 계단 → 철망 문 → 내 코너
-        const P = [[0, -STAGE_H, 11.2, 0.0], [0, -STAGE_H, this.stairBottom + 0.1, 4.2], [0, 0, this.stairTop - 0.3, 6.0], [0, 0, 3.1, 7.6]];
+        // 실제 입장 순서: 통로를 걸어와 케이지 옆에서 멈춰 검사를 받고, 계단을 올라 문으로 들어간다
+        const P = [[0, -STAGE_H, 11.2, 0.0], [0, -STAGE_H, this.stairBottom + 0.1, 7.0], [0, -STAGE_H, this.stairBottom + 0.1, 10.4], [0, 0, this.stairTop - 0.3, 12.8], [0, 0, 3.1, 15.2]];
         let i = 0; while (i < P.length - 2 && t > P[i + 1][3]) i++;
         const a = P[i], b = P[i + 1], k = Math.min(1, Math.max(0, (t - a[3]) / (b[3] - a[3])));
-        const px = lerp(a[0], b[0], k), py = lerp(a[1], b[1], i === 1 ? ease(k) : k), pz = lerp(a[2], b[2], i === 2 ? ease(k) : k);
-        const moving = t < P[P.length - 1][3];
+        const px = lerp(a[0], b[0], k), py = lerp(a[1], b[1], i === 2 ? ease(k) : k), pz = lerp(a[2], b[2], i === 3 || i === 0 ? ease(Math.min(1, k * 1.0)) * 0.25 + k * 0.75 : k);
+        const moving = t < P[P.length - 1][3] && !(t > 7.0 && t < 10.4);
         const stepPh = t * 5.2;
         const bob = moving ? -Math.abs(Math.sin(stepPh)) * 0.03 : 0;
         // 걸으며 관중석을 둘러본다 (머리 추적과 별개로 살짝)
         const look = moving ? Math.sin(t * 0.55) * 0.22 * Math.min(1, t / 2) * (1 - ease((t - 5.5) / 1.5)) : 0;
+        if (t > 7.1 && !this.chk) { this.chk = 1; this.caption('케이지 사이드', '검사관이 글러브와 마우스피스를 확인합니다'); this.speak('숨 크게 쉬어. 준비한 대로만 하면 돼', 'coach'); }
+        if (t > 10.3 && this.chk === 1) { this.chk = 2; this.caption('', ''); this.roar(0.8, 2.5); }
         this.place(px, py, pz, look, bob);
         if (moving && Math.floor(stepPh / Math.PI) !== this.lastStep) { this.lastStep = Math.floor(stepPh / Math.PI); this.step(0.5); }
         this.follow.position.set(px + 2, 12, pz + 3);
         this.follow.target.position.set(px, py, pz);
-        this.follow.intensity = moving ? 90 : Math.max(0, this.follow.intensity - dt * 200);
+        this.follow.intensity = moving || t < 15.2 ? 90 : Math.max(0, this.follow.intensity - dt * 200);
         this.ledMat.color.setRGB(2.4 + Math.sin(tt * 6) * 0.6, 0.35, 0.25);
         // 철망 문: 다가가면 열리고 들어가면 닫힌다
         const door = g.arena.door;
-        if (door) door.rotation.y = (t > 4.6 && t < 7.4 ? 1 : 0) * -1.35 * ease(Math.min((t - 4.6) / 0.7, (7.4 - t) / 0.5, 1));
+        if (door) door.rotation.y = (t > 11.4 && t < 15.0 ? 1 : 0) * -1.35 * ease(Math.min((t - 11.4) / 0.7, (15.0 - t) / 0.5, 1));
         if (t > 1.0 && t < 1.2) this.caption('', '관중이 당신을 부릅니다');
         if (t > 3.5 && t < 3.6) this.caption('', '');
-        if (t > 8.4) { this.go('cage'); this.touched = false; this.touchOpen = false; this.hbNext = 0; }
+        if (t > 16.0) { this.chk = 0; this.go('cage'); this.touched = false; this.touchOpen = false; this.hbNext = 0; }
         return;
       }
       if (this.phase === 'cage') {
+        const D = 12; // 선수 소개(체급·신장·체중·리치·전적)가 길어진 만큼 뒤 순서를 민다
         const cues = [
-          [0.3, () => { this.musicSet(0, 7000, 2.5); if (this.flash) this.flash.base = 8; this.caption('', ''); this.speak('여러분, 오늘 밤의 메인 이벤트입니다!', 'ann'); this.caption('MAIN EVENT', 'PFC FIGHT NIGHT'); }],
-          [3.2, () => { this.caption('', ''); this.lower('BLUE', 'M. STEEL', '라이트헤비급 · 18승 3패'); this.flashBurst(50); this.oppWave = this.t; this.speak('블루 코너, 엠 스틸!', 'ann'); this.roar(0.7, 2.2); }],
-          [6.4, () => { this.lower(null); }],
-          [6.8, () => { this.lower('RED', 'YOU', '라이트헤비급 · 도전자'); this.flashBurst(90); this.speak('레드 코너, 도전자!', 'ann'); this.roar(1.0, 3.2); this.crowd(0.25, 9000, 0.4); }],
-          [10.2, () => { this.lower(null); this.crowd(0.1, 9000, 1.5); this.speak('두 선수, 가운데로', 'ref'); this.caption('', '심판: 두 선수 가운데로'); this.oppS.tz = -1.05; }],
-          [12.0, () => { this.speak('깨끗하게 싸워. 글러브 터치', 'ref'); this.caption('', '주먹을 앞으로 뻗어 글러브를 맞대세요'); this.touchOpen = true; this.oppReach = 1; }],
-          [17.5, () => { if (!this.touched) this.caption('', ''); }],
-          [18.0, () => { this.touchOpen = false; this.oppReach = 0; this.oppS.tz = -1.4; this.caption('', ''); this.speak('준비', 'ref'); }],
-          [19.2, () => { this.caption('FIGHT!', ''); this.speak('파이트!', 'ref'); this.bell(1); this.roar(1, 3); this.refFight = 1; this.flashBurst(70); }],
-          [20.4, () => { this.finish(false); }],
+          [0.3, () => { this.musicSet(0, 7000, 2.5); if (this.flash) this.flash.base = 8; this.caption('', ''); this.speak('신사 숙녀 여러분! 오늘 밤의 메인 이벤트! 라이트헤비급, 5분 3라운드 경기입니다!', 'ann'); this.caption('MAIN EVENT', '라이트헤비급 · 5분 3라운드'); this.roar(0.6, 2.5); }],
+          [4.6, () => { this.caption('', ''); this.tape(true); }],
+          [5.0, () => { this.lower('BLUE', 'MARCUS "THE HAMMER" STEEL', '188cm · 92.9kg · 리치 193cm · 18승 3패 (12KO) · 노스윈드 짐'); this.flashBurst(50); this.oppWave = this.t; this.speak('먼저 청코너! 신장 188센티미터, 체중 92.9킬로그램, 리치 193센티미터! 전적 18승 3패, 12번의 케이오승! 노스윈드 짐 소속! 마커스, 더 해머, 스틸!', 'ann'); this.roar(0.7, 2.2); }],
+          [13.6, () => { this.lower(null); this.roar(0.8, 2); }],
+          [14.2, () => { this.lower('RED', 'YOU', '라이트헤비급 · PFC 데뷔전 · 0승 0패 · 픽셀 짐'); this.flashBurst(90); this.speak('그리고 홍코너! 오늘 밤 피에프씨 데뷔전을 치르는 도전자! 픽셀 짐 소속!', 'ann'); this.roar(1.0, 3.2); this.crowd(0.25, 9000, 0.4); }],
+          [10.2 + D, () => { this.lower(null); this.tape(false); this.crowd(0.1, 9000, 1.5); this.speak('두 선수, 가운데로', 'ref'); this.caption('', '심판: 두 선수 가운데로'); this.oppS.tz = -1.05; }],
+          [12.0 + D, () => { this.speak('규칙은 대기실에서 설명했다. 내 지시에 따르고, 깨끗하게 싸워. 글러브 터치', 'ref'); this.caption('', '주먹을 앞으로 뻗어 글러브를 맞대세요'); this.touchOpen = true; this.oppReach = 1; }],
+          [17.5 + D, () => { if (!this.touched) this.caption('', ''); }],
+          [18.0 + D, () => { this.touchOpen = false; this.oppReach = 0; this.oppS.tz = -1.4; this.caption('', ''); this.speak('청코너 준비됐나? 홍코너 준비됐나?', 'ref'); }],
+          [20.4 + D, () => { this.caption('FIGHT!', ''); this.speak('파이트!', 'ref'); this.bell(1); this.roar(1, 3); this.refFight = 1; this.flashBurst(70); }],
+          [21.6 + D, () => { this.finish(false); }],
         ];
         while (this.cue < cues.length && t >= cues[this.cue][0]) { cues[this.cue][1](); this.cue++; }
         // 내 심장 소리: 선수 소개부터 점점 빨라지고 커지다가 '파이트'에서 멈춘다
-        if (t > 6.5 && t < 19.2) this.heart(t);
+        if (t > 14 && t < 20.4 + D) this.heart(t - D);
         if (this.touched && this.touchOpen && !this.touchDoneT) { this.touchDoneT = t; }
-        if (this.touchDoneT && t - this.touchDoneT > 1.2 && this.cue < 7) { this.cue = 7; this.touchDoneT = 0; }
+        if (this.touchDoneT && t - this.touchDoneT > 1.2 && this.cue < 8) { this.cue = 8; this.touchDoneT = 0; }
         // 코너 → 가운데: 내 자리를 경기 시작 자리(원점)로 옮긴다
-        const k = ease((t - 10.4) / 1.8);
-        this.place(0, 0, lerp(3.1, 0, k), 0, t > 10.4 && t < 12.2 ? -Math.abs(Math.sin(t * 5.2)) * 0.02 : 0);
+        const k = ease((t - 10.4 - D) / 1.8);
+        this.place(0, 0, lerp(3.1, 0, k), 0, t > 10.4 + D && t < 12.2 + D ? -Math.abs(Math.sin(t * 5.2)) * 0.02 : 0);
         // 심판: 가운데에서 둘 사이 옆으로
         const r = this.ref.g;
         const rx = lerp(0.9, 1.45, k), rz = lerp(-0.6, -1.25, k);

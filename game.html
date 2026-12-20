@@ -276,6 +276,7 @@
   addEventListener('keydown', (e) => { if (e.key === '1') game.setStyle('press', 'key'); else if (e.key === '2') game.setStyle('out', 'key'); });
   $('styleSel').onchange = (e) => game.setStyle(e.target.value, 'ui');
   $('aiSel').onchange = (e) => { game.setAI(e.target.value); try { localStorage.setItem('pfcAI', e.target.value); } catch (er) { /* */ } e.target.blur(); };
+  setInterval(() => { $('me').style.visibility = game.pre && game.pre.active ? 'hidden' : ''; }, 300);
   { let lv = 'easy'; try { lv = localStorage.getItem('pfcAI') || 'easy'; } catch (er) { /* */ } game.setAI(lv); }
   $('again').onclick = () => location.reload();
 
