@@ -285,7 +285,7 @@
 
       // ---- 팔·다리 ----
       // 발목·무릎이 화면 밖이면 추정값일 뿐이다: 그런 다리로는 킥을 만들지 않는다 (서 있기만 해도 킥이 나가던 원인)
-      const inFrame = (i) => raw[i].y < 0.985 && raw[i].y > 0 && raw[i].x > 0.01 && raw[i].x < 0.99;
+      const inFrame = (i) => raw[i].y < 0.96 && raw[i].y > 0 && raw[i].x > 0.01 && raw[i].x < 0.99;
       const out = { t, head: headF, headRot, limbs: {}, legsVisible: ok(P.lAnkle) && ok(P.rAnkle) && ok(P.lKnee) && ok(P.rKnee) && inFrame(P.lAnkle) && inFrame(P.rAnkle) && inFrame(P.lKnee) && inFrame(P.rKnee) };
       for (const key in LIMBS) {
         const L = LIMBS[key];
