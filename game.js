@@ -360,13 +360,13 @@
         if (arm) this.me[key].hand = (root.FIGHTER_DATA.hands && this.buildHandRig(left ? 'left' : 'right', mats)) || this.buildHand(flat, gloveFlat);
       }
       // 팔꿈치·어깨의 이음매를 덮는 살 (마디 사이가 끊겨 보이지 않게)
-      const capMat = new T.MeshPhysicalMaterial({ color: new T.Color(0.6, 0.42, 0.33), roughness: 0.6, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
+      const capMat = new T.MeshPhysicalMaterial({ color: new T.Color(0.5, 0.33, 0.25), roughness: 0.6, sheen: 0.25, sheenColor: new T.Color(0x7a2a1c), sheenRoughness: 0.6 });
       const capGeo = new T.SphereGeometry(1, 20, 14);
       const capMatS = capMat.clone(); capMatS.clippingPlanes = [this.nearClip];
       for (const key of ['leftHand', 'rightHand']) {
         const m = this.me[key];
         m.capE = new T.Mesh(capGeo, capMatS); m.capS = new T.Mesh(capGeo, capMatS);
-        m.capE.scale.setScalar(0.046); m.capS.scale.set(0.078, 0.082, 0.078);
+        m.capE.scale.setScalar(0.058); m.capS.scale.set(0.078, 0.082, 0.078);
         for (const c of [m.capE, m.capS]) { c.visible = false; c.castShadow = true; c.frustumCulled = false; this.scene.add(c); }
         // 위팔이 잘린 자리를 막는 살색 단면 (속이 빈 조각으로 보이지 않게)
         m.cut = new T.Mesh(new T.CircleGeometry(1, 24), new T.MeshBasicMaterial({ color: new T.Color(0.33, 0.21, 0.16), side: T.DoubleSide }));
@@ -1229,6 +1229,7 @@
           if (sure) wantN.lerp(this.tmpA.set(l.handBack.x, l.handBack.y, l.handBack.z), 0.75 * sure).normalize();
           m.twist.lerp(wantN, 1 - Math.exp(-dt * 14)).normalize();
           this.setLimbTo(m.seg, m.mid, m.pos, m.twist);
+          if (this.armMode !== 'old') { m.seg.scale.x *= 0.84; m.seg.scale.z = 0.84; } // 아래팔이 화면을 너무 차지하지 않게 조금 가늘게
           m.end.position.copy(m.pos);
           // 손목 꺾임: 주먹은 팔뚝과 일직선이 아니라 손이 실제로 향하는 쪽을 본다 (최대 약 50도)
           const wd = this.tmpV.copy(fa);
@@ -1245,7 +1246,7 @@
           const xv = this.tmpC.crossVectors(m.wrist, zv);
           this.tmpM.makeBasis(xv, m.wrist, zv);
           m.end.quaternion.setFromRotationMatrix(this.tmpM);
-          m.end.scale.set(m.end.userData.flip * 1.12, 1.12, 1.12); // 글러브는 조금 크게 보여 준다 (1인칭에서 존재감)
+          m.end.scale.set(m.end.userData.flip * 1.3, 1.3, 1.3); // 글러브는 조금 크게 보여 준다 (1인칭에서 존재감)
         } else {
           if (bend.lengthSq() > 0.0004) m.hint.lerp(bend.normalize().negate(), 0.3).normalize(); // 무릎이 튀어나온 쪽이 앞
           this.setLimbTo(m.seg2, m.root, m.mid, m.hint);
