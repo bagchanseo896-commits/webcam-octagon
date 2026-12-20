@@ -222,6 +222,8 @@
       h.classList.toggle('white', how === 'hit' && k > 0.6);
       h.style.transition = 'none'; h.style.opacity = how === 'block' ? 0.25 : Math.min(1, 0.45 + (k || 0) * 0.6);
       requestAnimationFrame(() => requestAnimationFrame(() => { h.style.transition = ''; h.style.opacity = 0; }));
+      // 세게 맞으면 눈앞이 잠깐 흐려진다
+      if (how === 'hit' && k > 0.8) { const v = $('view'); v.style.transition = 'none'; v.style.filter = 'blur(5px) brightness(1.25)'; clearTimeout(ui._blurT); ui._blurT = setTimeout(() => { v.style.transition = 'filter .5s ease-out'; v.style.filter = 'none'; }, 140); }
       try { recLog('took', how + ':' + kind); } catch (e) { /* 기록은 없어도 된다 */ }
     },
     missed: () => {
