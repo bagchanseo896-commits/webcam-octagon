@@ -1071,7 +1071,7 @@
       // 섞은 이동에서는 몸을 숙이거나 젖힌 만큼만 시점이 움직이고, 실제 위치 이동은 moveTick이 맡는다
       // 서 있는 자리가 바뀌면 그 자리가 새 기준이 된다: 머리 앞뒤 값은 2.5초 평균에서 벗어난 만큼만 쓴다 (뒤로 물러선 채로 있어도 계속 멀리 있지 않게)
       if (o && mixMove) this.hz0 = this.hz0 === undefined ? o.head.z : this.hz0 + (o.head.z - this.hz0) * (1 - Math.exp(-dt / 2.5));
-      const hz = o ? (mixMove ? Math.max(-0.1, Math.min(0.25, o.head.z - (this.hz0 || 0))) : o.head.z) : 0;
+      const hz = o ? (mixMove ? Math.max(-0.06, Math.min(0.25, o.head.z - (this.hz0 || 0))) : o.head.z) : 0;
       const camFollow = 1 - Math.exp(-dt * 12); // 시점은 손보다 차분하게 따라간다
       cam.position.x += (hx - cam.position.x) * camFollow;
       cam.position.y += (EYE + hy - cam.position.y) * camFollow;

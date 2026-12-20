@@ -920,9 +920,9 @@
           return;
         }
       }
-      // 심판은 두 선수 옆 2.4m쯤, 상대 쪽으로 조금 물러난 자리를 지킨다 (내가 움직여도 화면 앞을 막지 않는다)
+      // 심판은 두 선수 옆 2.7m쯤, 상대 뒤쪽으로 물러난 자리를 지킨다 (내가 움직여도 화면 앞을 막지 않는다)
       const cx = (g.camLocal.x + g.opp.position.x) * 0.5, cz = (g.camLocal.z + g.opp.position.z) * 0.5;
-      const want = { x: cx + 2.4 + Math.sin(tt * 0.21) * 0.3, z: cz - 0.9 + Math.sin(tt * 0.17) * 0.4 };
+      const want = { x: cx + 2.7 + Math.sin(tt * 0.21) * 0.3, z: cz - 2.3 + Math.sin(tt * 0.17) * 0.4 };
       r.position.x += (want.x - r.position.x) * Math.min(1, dt * 1.6);
       r.position.z += (want.z - r.position.z) * Math.min(1, dt * 1.6);
       r.position.y = Math.sin(tt * 1.8) * 0.006;

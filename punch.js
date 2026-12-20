@@ -106,7 +106,7 @@
           const glitch = Math.abs(u.vz) > 14 || sp2 > 40 || Math.abs(u.vr) > 14; // 추적이 튄 프레임
           if (u.steady < w.steady || glitch) u.armed = u.armed && !glitch;
           const o = this.hands[side === 'left' ? 'right' : 'left'];
-          const otherJust = t - o.last < w.other && !(u.vr > Math.max(w.extend * 1.6, o.vr0 * 1.5));
+          const otherJust = t - o.last < 70 || (t - o.last < w.other && !(u.vr > Math.max(w.extend * 1.6, o.vr0 * 1.5))); // 두 손이 거의 동시에 나가는 주먹은 없다
           // 팔이 앞(카메라 쪽)을 향해 있어야 주먹이다: 가드를 올리거나 손을 내리는 동작은 팔이 위아래로 서 있다
           const fwdOk = (h.z - m.z) / armLen > w.gateW && (h.z - g.z) / (dist3(h, g) || 0.28) > w.gateU;
           if (u.sig) { u.sig.gw = (h.z - m.z) / armLen; u.sig.gu = (h.z - g.z) / (dist3(h, g) || 0.28); u.sig.need = this.need(u); u.sig.fast = fast; u.sig.other = otherJust; u.sig.glitch = glitch; u.sig.steady = u.steady; }
