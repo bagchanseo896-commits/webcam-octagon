@@ -1189,6 +1189,18 @@
     // ---------- 라운드와 판정 ----------
     // 3라운드 경기. 라운드가 끝나면 종이 울리고 코너에서 쉰 뒤 다음 라운드. 끝까지 가면 라운드별 10점 만점 채점으로 판정한다.
     // 상대를 쓰러뜨리면 KO 승, 내가 세 번 다운되면 TKO 패
+    // 맞았을 때 짧게 새는 신음 ("윽"). 크지 않게, 제대로 맞았을 때만. who: 'm' 나, 'o' 상대
+    grunt(who, k) {
+      if (this.gruntOn === false) return;
+      try {
+        const now = this.wall(), g = this.gr || (this.gr = { m: 0, o: 0, a: {} });
+        if (now - g[who] < 650) return; g[who] = now;
+        const f = 'voice/g' + who + Math.floor(Math.random() * 4) + '.mp3';
+        const a = g.a[f] || (g.a[f] = new Audio(f));
+        a.volume = Math.min(0.5, (who === 'm' ? 0.26 : 0.2) + 0.2 * Math.min(1, k || 0)); a.playbackRate = 0.92 + Math.random() * 0.16; a.currentTime = 0;
+        const pr = a.play(); if (pr && pr.catch) pr.catch(() => { /* 소리는 없어도 된다 */ });
+      } catch (e) { /* */ }
+    }
     roundStart() {
       this.wear = null;
       const len = this.roundLen || 180, n = this.roundCount || 3;
@@ -1340,6 +1352,7 @@
           if (blocked) { this.burst(900, 0.8, 0.05, 1.6, 'bandpass', now); this.burst(260, 0.7, 0.08, 1.2, 'lowpass', now); }
           else { this.burst(700, 0.7, 0.07, 1.3 + k, 'bandpass', now); this.burst(160, 0.7, 0.2, 1.6 + k, 'lowpass', now); this.burst(2400, 1.2, 0.03, 0.7 * k, 'bandpass', now); } }
       } catch (e) { /* 소리는 없어도 된다 */ }
+      if (!blocked && (k >= 0.8 || kind === 'body' || kind === 'kick')) this.grunt('m', k);
       if (this.ui.playerHit) this.ui.playerHit(blocked ? 'block' : 'hit', k, kind);
       if (this.ui.playerHealth) this.ui.playerHealth(this.playerHealth / this.playerMax);
       this.stats.taken = (this.stats.taken || 0) + (blocked ? 0 : 1);
@@ -1666,6 +1679,7 @@
       this.shake = Math.max(this.shake, 0.006 + 0.022 * k);
       this.hitStop = Math.max(this.hitStop, k > 0.35 ? 0.03 + 0.07 * k : 0);
       if (light) { this.thud(k, h.zone); this.ui.health(this.combat.health / this.combat.maxHealth); this.hitText(h); this.ui.stats(st); return; }
+      if (h.zone !== 'leg' && (h.damage >= 9 || (h.zone === 'body' && h.damage >= 6))) this.grunt('o', k);
       this.fovKick = Math.max(this.fovKick || 0, 2.2 * k);
       // 세게 맞으면 한 발 물러난다
       this.foot.back = Math.min(0.28, this.foot.back + 0.2 * k * (h.zone === 'leg' ? 0.3 : 1));
