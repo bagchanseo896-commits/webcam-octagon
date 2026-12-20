@@ -847,6 +847,14 @@
         L.ll.quaternion.copy(L.ll0).multiply(q.setFromEuler(e.set(0.45 + k, 0, 0)));
         L.ru.quaternion.copy(L.ru0).multiply(q.setFromEuler(e.set(0.18 - k * 0.5, 0, -0.06)));
         L.rl.quaternion.copy(L.rl0).multiply(q.setFromEuler(e.set(0.4 + k, 0, 0)));
+        // 오른발 미들킥: 예비 동작에서 무릎을 들고, 차면서 정강이를 옆으로 휘둘러 내 옆구리로 넣는다
+        const ai = this.ai;
+        if (ai && ai.kind === 'kick' && ai.w > 0.01) {
+          const lift = ai.w * (ai.st === 'wind' ? Math.min(1, ai.t / Math.max(0.1, ai.dur)) * 0.6 : 1), sw = ai.k;
+          L.ru.quaternion.copy(L.ru0).multiply(q.setFromEuler(e.set(-1.2 * lift, 0.5 * sw, -0.9 * lift * sw - 0.3 * lift)));
+          L.rl.quaternion.copy(L.rl0).multiply(q.setFromEuler(e.set(1.6 * lift * (1 - sw) + 0.15, 0, 0)));
+          G.model.rotation.y = (this.oppGlbYaw !== undefined ? this.oppGlbYaw : -Math.PI / 2) + 0.5 * lift * (0.4 + sw);
+        } else G.model.rotation.y = this.oppGlbYaw !== undefined ? this.oppGlbYaw : -Math.PI / 2;
       }
     }
     // ---------- 1인칭 팔 모델 (P가 만든 arms.glb: 팔뚝 + 글러브 두 개) ----------
@@ -972,7 +980,8 @@
           const r = Math.random();
           const cb = ai.comboNext; ai.comboNext = null;
           ai.kind = cb && !(out && (cb === 'hook' || cb === 'body')) ? cb : out ? (r < 0.6 ? 'jab' : 'cross') : r < 0.38 ? 'jab' : r < 0.62 ? 'cross' : r < 0.82 ? 'hook' : 'body';
-          ai.arm = ai.kind === 'jab' ? 'L' : ai.kind === 'cross' ? 'R' : cb ? (ai.arm === 'L' ? 'R' : 'L') : Math.random() < 0.5 ? 'L' : 'R';
+          if (!cb && this.oppLegs && L.combo > 0 && Math.random() < 0.18) ai.kind = 'kick'; // 다리가 있는 선수 모델이면 가끔 오른발 미들킥
+          ai.arm = ai.kind === 'kick' ? 'R' : ai.kind === 'jab' ? 'L' : ai.kind === 'cross' ? 'R' : cb ? (ai.arm === 'L' ? 'R' : 'L') : Math.random() < 0.5 ? 'L' : 'R';
           ai.st = 'wind'; ai.t = 0; ai.res = null; ai.feint = !cb && L.combo > 0 && Math.random() < L.combo * 0.3; // 중급·상급은 가끔 치는 척만 한다 (페인트) ai.dur = (L.wind * (ai.kind === 'jab' ? 0.8 : 1) + (out ? 0.15 : 0)) * (cb ? 0.62 : 1); // 이어 치는 주먹은 예비 동작이 짧다 (원투, 원투 훅)
           if (this.oppGuard) this.oppGuard.until = 0;
         }
@@ -990,16 +999,16 @@
     }
     // 상대 주먹이 다 뻗은 순간: 내가 막았는지·피했는지·맞았는지
     aiResolve(L) {
-      const ai = this.ai, head = ai.kind !== 'body', st = this.lastState || {};
+      const ai = this.ai, head = ai.kind !== 'body' && ai.kind !== 'kick', st = this.lastState || {};
       const fb = Math.max(0, this.foot ? this.foot.z : 0), d = this.combat.oppDist + fb;
-      if (d > (ai.kind === 'hook' || ai.kind === 'body' ? 1.0 : 1.2)) return; // 닿지 않는 거리
+      if (d > (ai.kind === 'kick' ? 1.45 : ai.kind === 'hook' || ai.kind === 'body' ? 1.0 : 1.2)) return; // 닿지 않는 거리
       const punching = ['left', 'right'].some((sd) => this.pm[sd] && !this.pm[sd].done);
       const guard = !punching && ((this.gst && this.gst.guard) || st.guard);
       // 피하기: 인식기가 숙이기·빠지기로 본 경우, 옆으로 돌아 나가는 중, 또는 머리가 최근 자리에서 옆으로 12cm·아래로 12cm 넘게 빠진 경우 (실제 슬립·더킹)
       const o = this.targets, hx = o ? o.head.x - (this.hxAvg || 0) : 0, hd = o && this.hy0 !== undefined ? o.head.y - this.hy0 : 0;
       const hook = ai.kind === 'hook', moved = (hook ? hd < -0.1 : Math.abs(hx) > 0.12 || hd < -0.12); // 훅은 옆으로 빠져도 따라온다: 숙여야 피한다
       const dodge = head && (st.duck || (st.slip && !hook) || Math.abs(this.mv.vx) > 0.45 || moved);
-      const base = { jab: 6, cross: 10, hook: 12, body: 8 }[ai.kind] * L.dmg;
+      const base = { jab: 6, cross: 10, hook: 12, body: 8, kick: 13 }[ai.kind] * L.dmg;
       ai.res = dodge ? 'dodge' : guard && head ? 'block' : 'hit';
       if (dodge) { if (this.ui.playerHit) this.ui.playerHit('dodge'); this.stats.dodged = (this.stats.dodged || 0) + 1; return; }
       if (guard && head) { this.playerHit(1, ai.kind, true); return; }
@@ -1012,7 +1021,7 @@
       const k = blocked ? 0.25 : Math.min(1, 0.45 + dmg / 20);
       this.shake = Math.max(this.shake, blocked ? 0.012 : 0.03 + 0.03 * k);
       if (blocked) this.gKnock = { v: 1, side: this.ai.arm === 'L' ? 'right' : 'left' }; // 상대 왼손은 내 오른쪽 가드에 맞는다
-      this.pKick = { x: (Math.random() - 0.5) * 0.1 * k + (kind === 'hook' ? (this.ai.arm === 'L' ? -1 : 1) * 0.12 * k : 0), y: (kind === 'body' ? -0.05 : 0.07) * k };
+      this.pKick = { x: (Math.random() - 0.5) * 0.1 * k + (kind === 'hook' ? (this.ai.arm === 'L' ? -1 : 1) * 0.12 * k : 0), y: (kind === 'body' || kind === 'kick' ? -0.05 : 0.07) * k };
       try {
         const ac = this.initAudio();
         if (ac) { const now = ac.currentTime;
@@ -1789,7 +1798,7 @@
         // 공격하는 팔: 가드 자세 위에 예비 동작(당김) -> 뻗음 자세를 덮어쓴다
         this.aiTick(adt);
         { const ai = this.ai;
-          if (ai.w > 0.01 && !(q && q.length)) {
+          if (ai.w > 0.01 && !(q && q.length) && ai.kind !== 'kick') {
             const WIND = { jab: [0.3, 0.1, -0.5, 0], cross: [0.5, 0.3, -0.9, 0], hook: [-0.35, 0.75, -0.5, 0], body: [0.55, 0.25, -0.8, 0] }[ai.kind];
             const HIT = { jab: [-0.45, -0.22, 1.0, 0], cross: [-0.45, -0.3, 1.05, 0], hook: [-0.5, -0.55, 0.1, 0], body: [-0.12, -0.28, 1.15, 0] }[ai.kind];
             const kk = ai.k * ai.k * (3 - 2 * ai.k), P = WIND.map((v, i) => v + (HIT[i] - v) * kk);
@@ -1811,7 +1820,7 @@
             g.visible = a.visible = false; this.world.add(g, a);
             this.inc = { g, a, s: new T.Vector3(), p: new T.Vector3(), up: new T.Vector3(0, 1, 0), d: new T.Vector3() };
           }
-          const I = this.inc, on = ai.k > 0.04 && (ai.st === 'strike' || ai.st === 'recover') && this.koT < 0;
+          const I = this.inc, on = ai.kind !== 'kick' && ai.k > 0.04 && (ai.st === 'strike' || ai.st === 'recover') && this.koT < 0;
           I.g.visible = I.a.visible = on;
           if (on) {
             const sg = ai.arm === 'L' ? 1 : -1, cl = this.camLocal, kk = ai.k * ai.k * (3 - 2 * ai.k);

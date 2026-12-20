@@ -210,7 +210,7 @@
     playerHealth: (p) => { $('mebar').firstElementChild.style.width = Math.round(Math.max(0, p) * 100) + '%'; $('mebar').classList.toggle('low', p < 0.35); },
     playerKO: (on) => { $('pko').style.display = on ? 'flex' : 'none'; },
     playerHit: (how, k, kind) => {
-      const names = { jab: '잽', cross: '스트레이트', hook: '훅', body: '바디' };
+      const names = { jab: '잽', cross: '스트레이트', hook: '훅', body: '바디', kick: '미들킥' };
       const el = document.createElement('div');
       el.className = 'float blocked' + (how === 'hit' ? ' broke' : '');
       el.style.left = '50%'; el.style.top = '62%';
