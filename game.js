@@ -1107,7 +1107,7 @@
       }
       // 어느 쪽이 왼팔인지: 기본은 z가 -인 쪽을 왼팔로 둔다 (armSwap으로 바꾼다)
       this.armGlb = { left: out[-1], right: out[1] };
-      if (this.armRoll === undefined) this.armRoll = { left: 0, right: 0 };
+      if (this.armRoll === undefined) this.armRoll = { left: 0, right: Math.PI / 2 } // 모델의 오른팔은 왼팔과 다르게 돌아가 있어서 손등이 나를 보게 90도 돌린다;
       return true;
     }
     armGlbTick() {
