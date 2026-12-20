@@ -32,7 +32,7 @@
         reach: num('PT_REACH', 0.45),  // 최소 뻗은 비율 (이것의 0.6배)
         out: num('PT_OUT', 0.31),       // 평소보다 이만큼 더 뻗어야 한다
         back: 0.3,                     // 뻗었던 거리의 30% 이상 거두면 재장전
-        latch: num('PT_LATCH', 100), mildR: num('PT_MR', 0), mildO: num('PT_MO', 5), gateW: num('PT_GW', 0.42), gateU: num('PT_GU', 0.31), cooldown: 170, other: 160, body: 0.25, rise: num('PT_RISE', 8.6), bothUp: num('PT_BU', 0.3), hang: num('PT_HANG', 0.8), upBent: num('PT_UB', 0.86), upGW: num('PT_UGW', 9), upGU: num('PT_UGU', 0.2), hookSw: num('PT_HS', 6), hookY: num('PT_HY', 0.6), riseCancel: num('PT_RC', 0.6), limbVis: 0.12, edge: 0.1, steady: 3,
+        latch: num('PT_LATCH', 100), mildR: num('PT_MR', 0), mildO: num('PT_MO', 5), gateW: num('PT_GW', 0.42), gateU: num('PT_GU', 0.31), cooldown: 170, other: 160, body: 0.25, rise: num('PT_RISE', 8.6), bothUp: num('PT_BU', 0.3), hang: num('PT_HANG', 0.8), upBent: num('PT_UB', 0.86), upGW: num('PT_UGW', 9), histMs: num('PT_HM', 135), fpsComp: num('PT_FC', 0.25), upGU: num('PT_UGU', 0.2), hookSw: num('PT_HS', 6), hookY: num('PT_HY', 0.6), riseCancel: num('PT_RC', 0.6), limbVis: 0.12, edge: 0.1, steady: 3,
       }, opts);
       this.reset();
     }
@@ -76,16 +76,22 @@
         if (u.dz !== null) {
           const vz = ((u.dz - (m.z - h.z)) / r) * 1000; // 앞으로(카메라 쪽) 나가는 속도
           const vo = ((op - u.open) / r) * 1000;
-          u.vz = u.vz * 0.4 + vz * 0.6;
-          u.vopen = u.vopen * 0.4 + vo * 0.6;
+          // 프레임 간격이 길면(추적이 느리거나 프레임이 빠지면) 속도가 긴 구간의 평균이라 낮게 나온다: 섞는 비율과 기준을 간격에 맞춘다
+          const al = w.fpsComp > 0 ? 1 - Math.pow(0.4, r / 33) : 0.6;
+          const kf = w.fpsComp > 0 ? Math.max(0.6, Math.min(1, 1 - (w.fpsComp * (r - 33)) / 33)) : 1;
+          u.vz = u.vz * (1 - al) + vz * al;
+          u.vopen = u.vopen * (1 - al) + vo * al;
           u.history.push({ t, x: sx, y: sy, wy: m.y - h.y, wz: m.z - h.z });
           while (u.history.length > 4) u.history.shift();
-          u.vr = u.vr * 0.4 + ((b - u.reach) / r) * 1000 * 0.6;
+          u.vr = u.vr * (1 - al) + ((b - u.reach) / r) * 1000 * al;
           if (u.base === null) u.base = b;
           if (!u.pending && u.armed) u.base += (Math.min(b, u.base + 0.05) - u.base) * (1 - Math.exp(-r / 700));
           if (u.pending) u.top = Math.max(u.top, b);
           if (!u.armed && !u.pending && t - u.last > w.cooldown && (b < u.top - (u.top - u.base) * w.back || b < u.base + w.out * 0.5)) u.armed = true;
-          const h0 = u.history[0], dt0 = Math.max(16, t - h0.t);
+          // 비교할 과거 표본은 프레임 수가 아니라 시간으로 고른다: 추적이 느리거나 프레임이 빠져도 같은 길이(약 0.1초)의 움직임을 본다
+          let h0 = u.history[0];
+          if (w.histMs > 0) for (let i = 0; i < u.history.length - 1; i++) { h0 = u.history[i]; if (t - h0.t <= w.histMs) break; }
+          const dt0 = Math.max(16, t - h0.t);
           const sp2 = (Math.hypot(sx - h0.x, sy - h0.y) / dt0) * 1000 / sw;
           const vy2 = ((sy - h0.y) / dt0) * 1000 / sw;
           const swing = sp2 > w.swing && vy2 < sp2 * 0.6 && b > u.reach + 0.01;
@@ -94,7 +100,7 @@
           const hookSw = w.hookSw > 0 && inw > w.hookSw && Math.abs(vy2) < inw * 0.8 && (sy - cy) / sw < w.hookY;
           // 느긋하게 뻗는 주먹: 어느 한 단서도 크지 않지만 팔꿈치가 펴지면서 뻗은 비율이 같이 늘어난다
           const mild = w.mildR > 0 && u.vr > w.mildR && u.vopen > w.mildO;
-          const fast = u.vz > w.speed || (u.vopen > w.open && u.vz > w.speed * 0.35) || swing || u.vr > w.extend || mild;
+          const fast = u.vz > w.speed * kf || (u.vopen > w.open * kf && u.vz > w.speed * 0.35 * kf) || swing || u.vr > w.extend * kf || mild;
           u.sig = { vz: u.vz, vo: u.vopen, vr: u.vr, sp2, vy2, b, base: u.base, armed: u.armed };
           if (fast) u.fastT = t;
           const fastL = fast || (w.latch > 0 && t - (u.fastT || -1e9) <= w.latch); // 빠른 순간과 팔이 다 뻗은 순간이 한두 프레임 어긋나도 잡는다

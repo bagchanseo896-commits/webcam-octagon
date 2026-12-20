@@ -1120,7 +1120,10 @@
       const rot = this.camRot;
       const dz = (v, m) => { const a = Math.abs(v) - 0.035; return a <= 0 ? 0 : Math.sign(v) * Math.min(a, m); };
       const rf = 1 - Math.exp(-dt * 7);
-      rot.yaw += (dz(hr.yaw, 0.55) - rot.yaw) * rf;
+      // 주먹을 내는 동안 어깨가 돌면서 고개도 같이 돈다: 그때 화면까지 돌아가면 상대가 옆으로 밀려 맞히는 순간이 안 보인다
+      const punching = this.punchOn !== false && this.pm && (this.pm.left || this.pm.right);
+      this.yawK = (this.yawK === undefined ? 1 : this.yawK) + ((punching ? 0.3 : 1) - (this.yawK === undefined ? 1 : this.yawK)) * (1 - Math.exp(-dt * (punching ? 25 : 3)));
+      rot.yaw += (dz(hr.yaw * this.yawK, 0.55) - rot.yaw) * rf;
       rot.pitch += (dz(hr.pitch, 0.4) - rot.pitch) * rf;
       rot.roll += (dz(hr.roll, 0.3) * 0.5 - rot.roll) * rf;
       // KO: 쓰러진 상대를 내려다본다
