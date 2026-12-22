@@ -912,6 +912,15 @@
         }
         // 상대 주먹을 가드로 받으면 내 글러브가 얼굴 쪽으로 밀렸다 돌아온다 (맞은 쪽이 더)
         const gk = this.gKnock; if (gk && gk.v > 0.01) { const w = gk.v * (gk.side === l.side ? 1 : 0.5); H.z += 0.09 * w; H.y -= 0.03 * w; H.x -= sx * 0.03 * w; } }
+      // 떨림 잡기: 가만히 있을 때의 잔떨림(1~2cm)은 거의 지우고, 크게 움직이면 바로 따라간다. 주먹이 나가는 중에는 쓰지 않는다 (game.armCalm=false 로 끈다)
+      if (this.armCalm !== false && !(this.punchOn !== false && this.pm[l.side])) {
+        const c = m.calm || (m.calm = { H: H.clone(), E: E.clone(), ok: false });
+        if (!c.ok) { c.H.copy(H); c.E.copy(E); c.ok = true; }
+        for (const [v, q, dead, full] of [[H, c.H, 0.006, 0.07], [E, c.E, 0.01, 0.1]]) {
+          const d = v.distanceTo(q), a = d < dead ? 0.04 : Math.min(1, 0.1 + 0.9 * Math.pow(Math.min(1, (d - dead) / full), 1.5));
+          q.lerp(v, a); v.copy(q);
+        }
+      } else if (m.calm) m.calm.ok = false;
       cam.localToWorld(S); cam.localToWorld(E); cam.localToWorld(H);
       const pm = this.punchOn !== false && this.pm[l.side];
       {
@@ -1125,7 +1134,10 @@
         const Y = (this.tmpY || (this.tmpY = new T.Vector3())).subVectors(m.pos, m.mid); const L = Y.length() || 1e-3; Y.multiplyScalar(1 / L);
         // 팔의 돌아간 정도(손등 방향) 기준: 화면 위쪽 + 내 쪽(뒤). 위쪽만 쓰면 팔뚝을 세웠을 때 기준이 팔뚝과 나란해져 팔이 홱 돌아가거나 떨린다
         const back = (this.tmpBk || (this.tmpBk = new T.Vector3())).set(0, 0, 1).transformDirection(cam.matrixWorld);
-        const Z = (this.tmpZ || (this.tmpZ = new T.Vector3())).copy(up).addScaledVector(back, 0.85); Z.addScaledVector(Y, -Z.dot(Y)); if (Z.lengthSq() < 1e-4) Z.copy(up); Z.normalize();
+        const sxr = side === 'left' ? -1 : 1, ext = Math.min(1, Math.max(0, (-Y.dot(back) - 0.35) / 0.45)); // 팔뚝이 앞을 향할수록(뻗을수록) 1
+        const rgt = (this.tmpRg || (this.tmpRg = new T.Vector3())).set(1, 0, 0).transformDirection(cam.matrixWorld);
+        // 손등이 향하는 쪽: 가드(팔뚝을 세움)에서는 바깥쪽이라 내 눈에는 엄지 쪽 옆면이 보이고, 뻗으면 주먹이 돌아가 손등이 위를 본다 (game.handRoll=false 면 늘 손등이 나를 봄)
+        const Z = (this.tmpZ || (this.tmpZ = new T.Vector3())); if (this.handRoll === false) Z.copy(up).addScaledVector(back, 0.85); else Z.copy(rgt).multiplyScalar(sxr * (1 - ext)).addScaledVector(up, 0.25 + 0.75 * ext).addScaledVector(back, 0.2 * (1 - ext)); Z.addScaledVector(Y, -Z.dot(Y)); if (Z.lengthSq() < 1e-4) Z.copy(up); Z.normalize();
         { const zs = a.zs || (a.zs = { v: new T.Vector3(), has: false }), il = (this.tmpIl || (this.tmpIl = new T.Vector3())).copy(Z).transformDirection((this.tmpCI2 || (this.tmpCI2 = new T.Matrix4())).copy(cam.matrixWorld).invert());
           if (!zs.has) { zs.v.copy(il); zs.has = true; } else zs.v.lerp(il, 0.25).normalize(); // 화면 기준으로 천천히 따라가게 해서 떨림을 없앤다
           Z.copy(zs.v).transformDirection(cam.matrixWorld); Z.addScaledVector(Y, -Z.dot(Y)); if (Z.lengthSq() < 1e-4) Z.copy(up); Z.normalize(); }
