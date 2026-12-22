@@ -916,10 +916,9 @@
       if (this.armCalm !== false && !(this.punchOn !== false && this.pm[l.side])) {
         const c = m.calm || (m.calm = { H: H.clone(), E: E.clone(), ok: false });
         if (!c.ok) { c.H.copy(H); c.E.copy(E); c.ok = true; }
-        for (const [v, q, dead, full] of [[H, c.H, 0.006, 0.07], [E, c.E, 0.01, 0.1]]) {
-          const d = v.distanceTo(q), a = d < dead ? 0.04 : Math.min(1, 0.1 + 0.9 * Math.pow(Math.min(1, (d - dead) / full), 1.5));
-          q.lerp(v, a); v.copy(q);
-        }
+        // 손만 거르고 팔꿈치는 같은 만큼 따라 옮긴다 (팔꿈치를 따로 거르면 꺾인 각도가 실제와 달라진다)
+        { const d = H.distanceTo(c.H), dead = 0.006, a = d < dead ? 0.04 : Math.min(1, 0.1 + 0.9 * Math.pow(Math.min(1, (d - dead) / 0.04), 1.5));
+          c.H.lerp(H, a); E.x += c.H.x - H.x; E.y += c.H.y - H.y; E.z += c.H.z - H.z; H.copy(c.H); }
       } else if (m.calm) m.calm.ok = false;
       cam.localToWorld(S); cam.localToWorld(E); cam.localToWorld(H);
       const pm = this.punchOn !== false && this.pm[l.side];
